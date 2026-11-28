@@ -4,7 +4,7 @@
    3) cartas genéricas dibujadas por código. */
 (function () {
   const { PALOS, PERSONAJES, CAPITULOS, JINETES, REGALOS, EVENTOS } = DATOS;
-  let carpeta = false;
+  let carpeta = false, audioServidor = false;
   let paquete = {};           // clave -> URL temporal
   const cache = {};
 
@@ -131,6 +131,7 @@
         i.onerror = () => ok(false);
         i.src = 'img/dorso.jpg';
       });
+      try { audioServidor = (await fetch('audio/m_menu.mp3', { method: 'HEAD' })).ok; } catch { audioServidor = false; } // voces y música publicadas junto a la web
       try {
         const g = await almacen('readonly', s => s.get('paquete'));
         if (g) {
@@ -157,7 +158,7 @@
     enCarpeta: () => carpeta,
     conPaquete: () => Object.keys(paquete).length > 0,
     cantidad: () => Object.keys(paquete).length,
-    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 'm_menu', 's_carta1', 'capitulo3', 'capitulo12', 'm_derrota'].some(k => !paquete[k]),
+    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 's_carta1'].some(k => !paquete[k]),
     tiene: k => !!paquete[k] || carpeta,
     url(k) {
       if (paquete[k]) return paquete[k];
@@ -167,7 +168,7 @@
     voz(ruta) {
       if (!ruta) return null;
       const clave = ruta.replace(/^audio\/|\.mp3$/g, '');
-      return paquete[clave] || (carpeta ? ruta : null);
+      return paquete[clave] || (carpeta || (audioServidor && !/^s_/.test(clave)) ? ruta : null);
     }
   };
 })();

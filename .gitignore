@@ -1,7 +1,6 @@
 img/
-audio/
 *.json
 *.jpg
 *.png
-*.mp3
 *.pdf
+audio/s_*.mp3
