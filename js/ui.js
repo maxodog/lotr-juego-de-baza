@@ -7,15 +7,18 @@
   const escena = $('#escena'), vista = $('#vista'), modal = $('#modal'), zoom = $('#zoom'), efectos = $('#efectos');
   const YO = 0; // asiento del jugador en este dispositivo
 
-  const VELOCIDADES = { Lenta: 1600, Normal: 950, 'Rápida': 450 };
-  const VUELO = { Lenta: 560, Normal: 430, 'Rápida': 280 };
+  const VELOCIDADES = { Lento: 2400, Normal: 1600, 'Rápido': 950 };
+  const VUELO = { Lento: 680, Normal: 560, 'Rápido': 430 };
   const NOMBRES_BOTS = ['Mono', 'Ggnomo', 'Carlos', 'Max', 'Joaquin'];
 
   const memoria = {
     leer() { try { return JSON.parse(localStorage.getItem('lotr-bazas')) || {}; } catch { return {}; } },
     guardar(d) { try { localStorage.setItem('lotr-bazas', JSON.stringify(d)); } catch { /* sin almacenamiento */ } }
   };
-  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Lenta', voz: true, superados: [], progreso: {}, ...memoria.leer() };
+  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Normal', voz: true, superados: [], progreso: {}, ...memoria.leer() };
+  // Nombres anteriores del ritmo: el antiguo «Lenta» es el nuevo «Normal».
+  ajustes.velocidad = { Lenta: 'Normal', Normal: 'Rápido', 'Rápida': 'Rápido' }[ajustes.velocidad] || ajustes.velocidad;
+  if (!VELOCIDADES[ajustes.velocidad]) ajustes.velocidad = 'Normal';
   if (!ajustes.progreso) ajustes.progreso = {};
   const guardarAjustes = () => memoria.guardar(ajustes);
 
@@ -125,7 +128,7 @@
     if (p === YO) return zona('.mano') && { ...zona('.mano'), x: zona('.mano').x + zona('.mano').w / 2 - 50, w: 100, h: 140 };
     return zona(`[data-panel="${p}"] .retrato`) || zona(`[data-panel="${p}"]`);
   }
-  const ritmo = () => VUELO[ajustes.velocidad] || 430;
+  const ritmo = () => VUELO[ajustes.velocidad] || 560;
 
   function volar(img, desde, hasta, { ms = ritmo(), desvanecer = false, girar = 0 } = {}) {
     if (!desde || !hasta || !escena.animate) return Promise.resolve();
@@ -336,6 +339,7 @@
           <div><b>Evento:</b> ${evento}</div>${regalos ? `<div><b>Regalos:</b> ${regalos}</div>` : ''}</div>${avance}</div>
         </div>
       </div>
+      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de la versión anterior (${ARTE.cantidad()} de 164): faltan las de los capítulos 4 a 18. <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
       <div class="capitulos-num">${CAPITULOS.map(k => `<button class="num ${k.n === c.n ? 'sel' : ''} ${ajustes.superados.includes(k.n) ? 'ok' : ''} ${ajustes.progreso[k.n] ? 'curso' : ''}" data-act="cap:${k.n}">${k.n}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>

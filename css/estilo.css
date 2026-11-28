@@ -344,3 +344,7 @@ button.activo { outline: none; }
 .vertical .relato .lado { width: 580px; gap: 10px; font-size: 20px; }
 .vertical .aviso { font-size: 19px; }
 .vertical #efectos .ojo { width: 300px; }
+
+.paquete-viejo { position: absolute; left: 50%; transform: translateX(-50%); top: 52px; width: 900px; z-index: 3; text-align: center; font-size: 16px;
+  padding: 6px 14px; border-radius: 10px; background: rgba(120, 30, 10, .9); border: 1px solid #ff8d7a; color: #fff3e8; box-shadow: 0 4px 12px rgba(0,0,0,.6); cursor: pointer; }
+.vertical .paquete-viejo { width: 600px; top: 64px; font-size: 19px; }
