@@ -308,7 +308,7 @@
   const textoAmenaza = c => c.amenaza === 4 ? 'Jinetes Negros (1–4)' : (c.amenaza === 7 ? 'Amenazas (1–7)' : 'Sin Amenazas');
 
   /* Portada: elección del juego (más adelante, las expansiones). */
-  const JUEGOS = [{ id: 'comunidad', nombre: 'La Comunidad del Anillo', detalle: '18 capítulos', img: 'dorso' }];
+  const JUEGOS = [{ id: 'comunidad', nombre: 'La Comunidad del Anillo', detalle: 'Juego base · 18 capítulos', img: 'portada' }];
   function portada() {
     if (J) J.activa = false;
     J = null;
@@ -318,11 +318,11 @@
     vista.innerHTML = `
       <div class="portada">
         <div class="anillo-portada"><img src="${ARTE.url('anillo_si')}" alt=""></div>
-        <h1><small>El Señor de los Anillos</small>Juego de bazas</h1>
+        <h1>El Señor de los Anillos<small>Juego de bazas</small></h1>
         <div class="juegos">${JUEGOS.map((g, i) => `
           <div class="juego-caja" data-act="jugar" style="animation-delay:${200 + i * 120}ms">
             <div class="tapa"><img src="${ARTE.url(g.img)}" alt=""></div>
-            <b>${g.nombre}</b><span>${g.detalle}</span>
+            <span>${g.detalle}</span>
           </div>`).join('')}</div>
         <button class="grande jugar" data-act="jugar">Jugar</button>
         <div class="pie">Beta · juego cooperativo para 1 jugador y 2 o 3 bots</div>
@@ -372,7 +372,7 @@
           <div><b>Evento:</b> ${evento}</div>${regalos ? `<div><b>Regalos:</b> ${regalos}</div>` : ''}</div>${avance}</div>
         </div>
       </div>
-      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de la versión anterior (${ARTE.cantidad()} de 164): faltan las de los capítulos 4 a 18. <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
+      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad()} de 165). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
       <div class="capitulos-num">${CAPITULOS.map(k => `<button class="num ${k.n === c.n ? 'sel' : ''} ${ajustes.superados.includes(k.n) ? 'ok' : ''} ${ajustes.progreso[k.n] ? 'curso' : ''}" data-act="cap:${k.n}">${k.n}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>

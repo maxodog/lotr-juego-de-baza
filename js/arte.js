@@ -8,7 +8,7 @@
   let paquete = {};           // clave -> URL temporal
   const cache = {};
 
-  const ext = k => (k === 'estrella' || k.startsWith('anillo')) ? 'png' : 'jpg';
+  const ext = k => (k === 'estrella' || k === 'portada' || k.startsWith('anillo')) ? 'png' : 'jpg';
 
   /* ---------- cartas genéricas ---------- */
   const COLOR = { H: '#b8892b', M: '#5f7fa8', F: '#3f7d3a', S: '#8e2f2a', R: '#c9a21e', V: '#2f7f8f', B: '#a3321c' };
@@ -62,6 +62,9 @@
         texto(250, 110, d.nombre.length > 16 ? 36 : 48, d.nombre, 'fill="#f1d98e" font-weight="bold"') +
         `<rect x="35" y="170" width="430" height="490" rx="20" fill="#fbf7ec"/>` + parrafo(250, 230, 28, d.regla, 28));
     }
+    if (k === 'portada') return marco(330, 720, '#3a2358',
+      texto(165, 300, 46, 'La Comunidad', 'fill="#f1d98e" font-weight="bold"') + texto(165, 360, 46, 'del Anillo', 'fill="#f1d98e" font-weight="bold"') +
+      texto(165, 430, 28, 'Juego de bazas', 'fill="#fff"'));
     if (k === 'f_mas' || k === 'f_menos') return `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><circle cx="80" cy="80" r="78" fill="#3a2a18"/>${texto(80, 100, 40, k === 'f_mas' ? 'MÁS' : 'MENOS', 'fill="#ffd45e"')}</svg>`;
     if (k === 'dorso' || k === 't_dorso' || k === 'a_dorso') return marco(500, 700, k === 'dorso' ? '#3a2358' : '#5a1815',
       `<circle cx="250" cy="350" r="120" fill="none" stroke="#e0b93a" stroke-width="38"/>`);
@@ -154,7 +157,7 @@
     enCarpeta: () => carpeta,
     conPaquete: () => Object.keys(paquete).length > 0,
     cantidad: () => Object.keys(paquete).length,
-    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura'].some(k => !paquete[k]),
+    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada'].some(k => !paquete[k]),
     tiene: k => !!paquete[k] || carpeta,
     url(k) {
       if (paquete[k]) return paquete[k];
