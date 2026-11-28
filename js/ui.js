@@ -26,66 +26,92 @@
   let manejadores = {};  // acciones de los botones visibles
   let audio = null;
 
-  /* ---------- música y sonidos (desde el paquete propio o la carpeta audio/) ---------- */
+  /* ---------- música y sonidos (desde el paquete propio o la carpeta audio/) ----------
+     En iPhone un elemento de audio solo suena si antes se reprodujo durante un toque:
+     por eso se usan elementos fijos (uno para la música y varios para los sonidos) que se
+     «desbloquean» en el primer toque y luego se reutilizan. */
   const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], victoria: ['m_victoria'], derrota: ['m_derrota'] };
   const VOLUMEN = { menu: 0.45, comunidad: 0.3, victoria: 0.6, derrota: 0.6 };
-  let musica = null, listaActual = null, deseada = null, ultimoSonido = 0;
   const audioUrl = k => ARTE.voz('audio/' + k + '.mp3');
-  function fundir(a, hasta, ms, fin) {
+  const pista = new Audio();
+  pista.preload = 'auto';
+  let listaActual = null, deseada = null, pistas = [], indice = 0, fichaMusica = 0, ultimoSonido = 0, desbloqueado = false;
+  const efectosSonido = [1, 2, 3].flatMap(i => [0, 1].map(() => { const a = new Audio(); a.dataset.k = 's_carta' + i; a.preload = 'auto'; return a; }));
+
+  function fundir(a, hasta, ms, fin, ficha) {
     const desde = a.volume, t0 = performance.now();
     const paso = () => {
+      if (ficha !== fichaMusica) return;
       const k = Math.min(1, (performance.now() - t0) / ms);
-      try { a.volume = Math.max(0, Math.min(1, desde + (hasta - desde) * k)); } catch { /* iOS no permite volumen */ }
+      try { a.volume = Math.max(0, Math.min(1, desde + (hasta - desde) * k)); } catch { /* iPhone no permite cambiar el volumen */ }
       if (k < 1) requestAnimationFrame(paso); else if (fin) fin();
     };
     requestAnimationFrame(paso);
   }
   function apagarMusica(rapido) {
-    if (!musica) return;
-    const a = musica;
-    musica = null; listaActual = null;
-    fundir(a, 0, rapido ? 300 : 900, () => a.pause());
+    const ficha = ++fichaMusica;
+    if (!listaActual) { pista.pause(); return; }
+    listaActual = null;
+    fundir(pista, 0, rapido ? 300 : 900, () => pista.pause(), ficha);
+  }
+  function tocarPista() {
+    const u = audioUrl(pistas[indice % pistas.length]);
+    if (!u) return;
+    if (pista.src !== u) pista.src = u;
+    try { pista.volume = 0; } catch { /* */ }
+    pista.play().catch(() => {});
+    fundir(pista, VOLUMEN[listaActual] || 0.4, 1200, null, fichaMusica);
   }
   function poner(lista) {
     deseada = lista;
     if (!ajustes.musica || !lista) { apagarMusica(); return; }
-    if (listaActual === lista && musica) { if (musica.paused) musica.play().catch(() => {}); return; }
-    apagarMusica(true);
-    const pistas = LISTAS[lista].filter(audioUrl);
-    if (!pistas.length) return;
-    let i = Math.floor(Math.random() * pistas.length);
-    const a = new Audio();
-    musica = a; listaActual = lista;
-    a.volume = 0;
-    const tocar = () => {
-      a.src = audioUrl(pistas[i % pistas.length]);
-      a.play().catch(() => {});
-      fundir(a, VOLUMEN[lista], 1200);
-    };
-    a.onended = () => {
-      if (musica !== a) return;
-      if (lista === 'victoria' || lista === 'derrota') { musica = null; listaActual = null; return; }
-      i++; tocar();
-    };
-    tocar();
+    if (listaActual === lista) { if (pista.paused) pista.play().catch(() => {}); return; }
+    const ps = LISTAS[lista].filter(audioUrl);
+    if (!ps.length) { apagarMusica(); return; }
+    ++fichaMusica;
+    pista.pause();
+    listaActual = lista; pistas = ps; indice = Math.floor(Math.random() * ps.length);
+    tocarPista();
   }
+  pista.addEventListener('ended', () => {
+    if (listaActual === 'victoria' || listaActual === 'derrota') { listaActual = null; return; }
+    if (!listaActual) return;
+    indice++; tocarPista();
+  });
   function sonido() {
     if (!ajustes.sonidos) return;
     const ahora = performance.now();
     if (ahora - ultimoSonido < 70) return;
     ultimoSonido = ahora;
-    const u = audioUrl('s_carta' + (1 + Math.floor(Math.random() * 3)));
+    const k = 's_carta' + (1 + Math.floor(Math.random() * 3)), u = audioUrl(k);
     if (!u) return;
-    const a = new Audio(u);
-    a.volume = 0.8;
+    const grupo = efectosSonido.filter(a => a.dataset.k === k);
+    const a = grupo.find(x => x.paused) || grupo[0];
+    if (a.src !== u) a.src = u;
+    try { a.currentTime = 0; } catch { /* */ }
     a.play().catch(() => {});
   }
-  // Los navegadores no reproducen audio hasta el primer toque: se reintenta en cada toque.
-  document.addEventListener('pointerdown', () => {
-    if (!ajustes.musica) return;
-    if (musica && musica.paused) musica.play().catch(() => {});
-    else if (!musica && deseada && deseada !== 'victoria' && deseada !== 'derrota' && !audio) poner(deseada);
-  }, true);
+  // Primer toque: desbloquea todos los elementos de audio y retoma la música pendiente.
+  function alTocar() {
+    if (!desbloqueado) {
+      let ok = 0;
+      for (const a of efectosSonido) {
+        const u = audioUrl(a.dataset.k);
+        if (!u) continue;
+        if (a.src !== u) a.src = u;
+        a.muted = true;
+        a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; ok++; if (ok >= efectosSonido.length) desbloqueado = true; })
+          .catch(() => { a.muted = false; });
+      }
+      if (!listaActual && !pista.src) { // desbloquea también el elemento de la música
+        const u = audioUrl('s_carta1');
+        if (u) { pista.src = u; pista.muted = true; pista.play().then(() => { pista.pause(); pista.muted = false; }, () => { pista.muted = false; }); }
+      }
+    }
+    if (ajustes.musica && listaActual && pista.paused) pista.play().catch(() => {});
+    else if (ajustes.musica && !listaActual && deseada && deseada !== 'victoria' && deseada !== 'derrota' && !audio) poner(deseada);
+  }
+  ['pointerup', 'touchend', 'click'].forEach(t => document.addEventListener(t, alTocar, true));
 
   /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
   let escala = 1, vertical = false, ancho = 1280, alto = 620;
@@ -235,7 +261,7 @@
         if (a.viendo) {
           const bajo = cartaArrastrable(document.elementFromPoint(e.clientX, e.clientY));
           // Solo cambia de carta dentro de la misma fila (al subir no se toma la de la fila de arriba).
-          if (bajo && (!a.el || Math.abs(bajo.getBoundingClientRect().top - a.el.getBoundingClientRect().top) < 20)) { a.el = bajo; a.c = bajo.dataset.c; }
+          if (bajo && (!a.el || Math.abs(bajo.getBoundingClientRect().top - a.el.getBoundingClientRect().top) < 45)) { a.el = bajo; a.c = bajo.dataset.c; }
           if (a.el && e.clientY < a.el.getBoundingClientRect().top - 6) iniciarArrastre(e);
         }
       }
@@ -278,7 +304,8 @@
     if (toque) { clearTimeout(toque.reloj); toque.movido = true; }
     const a = arrastre;
     a.activo = true;
-    a.origen = rect(a.el);
+    const r0 = rect(a.el); // la carta puede estar girada: se usa su tamaño real y su centro
+    a.origen = { x: r0.x + r0.w / 2 - a.el.offsetWidth / 2, y: r0.y + r0.h / 2 - a.el.offsetHeight / 2, w: a.el.offsetWidth, h: a.el.offsetHeight };
     a.destinos = destinosValidos(a.c);
     const f = document.createElement('div');
     f.className = 'fantasma';
@@ -532,7 +559,8 @@
     anotar(`— Capítulo ${e.capitulo}${cap.larga || cap.grupos ? `, ronda ${ronda}` : ''}${e.evento && EVENTOS[e.evento] ? ` · ${EVENTOS[e.evento].nombre}` : ''} —`);
     if (e.perdidas.length) anotar(`Carta${e.perdidas.length > 1 ? 's' : ''} perdida${e.perdidas.length > 1 ? 's' : ''}: ${e.perdidas.map(nombreCarta).join(', ')}.`);
     if (e.evento !== 'espejo') anotar(`${nombre(e.portador)} ${e.portador === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
-    const jugar = () => { redibujar = pintar; poner('comunidad'); pintar(); bucle(J); };
+    const P0 = J;
+    const jugar = async () => { redibujar = pintar; poner('comunidad'); await repartir(P0); if (P0.activa) bucle(P0); };
     if (RED_J.rol) enviarRonda(J, ronda === 1);
     if (ronda === 1) relato(jugar); else jugar();
   }
@@ -611,6 +639,30 @@
   function detenerVoz() { if (audio) { audio.pause(); audio = null; } estadoVoz = ''; }
 
   const espera = ms => new Promise(r => setTimeout(r, ms));
+
+  /* Reparto animado: las cartas salen boca abajo del centro de la mesa hacia cada jugador. */
+  async function repartir(P) {
+    P.repartiendo = true;
+    pintar();
+    const e = P.e;
+    const mazo = vertical ? { x: 310 - 45, y: Math.round(alto * 0.36), w: 90, h: 126 } : { x: 640 - 40, y: 250, w: 80, h: 112 };
+    const vueltas = Math.max(...e.manos.map(m => m.length));
+    const destinos = Array.from({ length: e.n }, (_, k) => (P.e.portador + 1 + k) % e.n);
+    const total = vueltas * e.n;
+    const cada = Math.max(28, Math.min(70, 1600 / total));
+    const vuelos = [];
+    let k = 0;
+    for (let v = 0; v < vueltas; v++) for (const p of destinos) {
+      if (v >= e.manos[p].length) continue;
+      const hasta = p === YO ? { x: (vertical ? 310 : 640) - 45, y: alto - (vertical ? 240 : 140), w: 90, h: 126 } : origenJugador(p);
+      vuelos.push(espera(k++ * cada).then(() => P.activa && volar('dorso', mazo, hasta, { ms: 380, desvanecer: true, girar: (Math.random() - 0.5) * 30 })));
+    }
+    await Promise.all(vuelos);
+    P.repartiendo = false;
+    P.reparto = true;
+    pintar();
+    await espera(350);
+  }
 
   function pedir(P) { return new Promise(r => { P.resolver = r; pintar(); }); }
   function responder(v) {
@@ -1122,8 +1174,14 @@
       const libres = e.fase === 'grupo' ? [] : pool.filter(id => !e.personajes.includes(id));
       let medida = '';
       if (vertical) {
-        const filas = Math.ceil(libres.length / 4);
-        const h = Math.min(230, Math.floor((alto - 436 - 358 - 12 * (filas - 1)) / Math.max(1, filas)));
+        // el mayor tamaño con el que todas las cartas caben en el espacio disponible
+        const disponible = alto - 436 - 358;
+        let h = 230;
+        for (; h > 90; h -= 4) {
+          const cols = Math.max(1, Math.floor((604 + 12) / (Math.round(h * 5 / 7) + 12)));
+          const filas = Math.ceil(libres.length / cols);
+          if (filas * h + 12 * (filas - 1) <= disponible) break;
+        }
         medida = `width:${Math.round(h * 5 / 7)}px;height:${h}px`;
       } else if (libres.length > 5) medida = 'width:116px;height:162px';
       const hechos = e.progreso.completados;
@@ -1178,21 +1236,19 @@
 
     // Mi mano
     const mano = ordenar(e.manos[YO]);
-    const filas = vertical && mano.length > 7
-      ? [mano.slice(0, Math.ceil(mano.length / 2)), mano.slice(Math.ceil(mano.length / 2))] : [mano];
-    const [anchoMano, anchoCarta, pasoMax] = vertical ? [608, 100, 106] : [920, 104, 108];
+    // Mano en abanico, separada del borde inferior (en iPhone, deslizar desde el borde minimiza la app).
     const reparto = J.reparto; J.reparto = false;
-    if (reparto) [0, 140, 300].forEach(t => setTimeout(sonido, t));
-    let k = 0;
-    const manoHtml = filas.map((fila, f) => {
-      const paso = Math.min(pasoMax, (anchoMano - anchoCarta) / Math.max(1, fila.length - 1));
-      const inicio = (anchoMano - (anchoCarta + paso * (fila.length - 1))) / 2;
-      const arriba = vertical ? (filas.length === 2 ? 12 + 146 * f : 158) : 6;
-      return fila.map((c, i) => {
-        const ok = validas && validas.includes(c);
-        const clases = `${validas && !ok ? 'no' : ''} ${ok ? 'arrastrable' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''} ${J.ocultas.includes(c) ? 'arrastrada' : ''} ${reparto ? 'repartida' : ''}`;
-        return carta(c, 'c:' + c, clases, `data-c="${c}" style="left:${inicio + paso * i}px;top:${arriba}px;z-index:${i + 1};animation-delay:${(k++) * 45}ms"`);
-      }).join('');
+    const F = vertical ? { ancho: 608, w: 116, h: 162, radio: 1000, alcance: 222, paso: 62, arriba: 22 }
+      : { ancho: 920, w: 96, h: 134, radio: 3200, alcance: 400, paso: 70, arriba: -6 };
+    const n = J.repartiendo ? 0 : mano.length;
+    const paso = n > 1 ? Math.min(F.paso, (2 * F.alcance) / (n - 1)) : 0;
+    const manoHtml = mano.slice(0, n).map((c, i) => {
+      const dx = (i - (n - 1) / 2) * paso;
+      const ang = Math.asin(dx / F.radio);
+      const caida = F.radio * (1 - Math.cos(ang));
+      const ok = validas && validas.includes(c);
+      const clases = `${validas && !ok ? 'no' : ''} ${ok ? 'arrastrable' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''} ${J.ocultas.includes(c) ? 'arrastrada' : ''} ${reparto ? 'repartida' : ''}`;
+      return carta(c, 'c:' + c, clases, `data-c="${c}" style="left:${F.ancho / 2 + dx - F.w / 2}px;top:${F.arriba + caida}px;width:${F.w}px;height:${F.h}px;rotate:${(ang * 180 / Math.PI).toFixed(2)}deg;z-index:${i + 1};animation-delay:${i * 40}ms"`);
     }).join('');
 
     const miId = e.personajes[YO];
@@ -1359,7 +1415,7 @@
   function alternarMusica() {
     ajustes.musica = !ajustes.musica;
     guardarAjustes();
-    if (ajustes.musica) { const l = deseada; deseada = null; poner(l); } else apagarMusica();
+    if (ajustes.musica) { const l = deseada; listaActual = null; poner(l); } else apagarMusica();
   }
 
   function confirmarSalida() {
@@ -1432,7 +1488,7 @@
   }
   function enviarRonda(P, conRelato) {
     for (const g of RED_J.invitados) if (g.link && g.asiento < P.e.n)
-      enviar(g.link, { t: 'ronda', e: P.e, nombres: P.nombres, asiento: g.asiento, relato: conRelato, humanos: P.humanos });
+      enviar(g.link, { t: 'ronda', e: P.e, nombres: P.nombres, asiento: g.asiento, relato: conRelato, humanos: P.humanos, nueva: true });
   }
 
   // Espera la jugada de un invitado; si se desconecta, juega un bot por él (devuelve null).
@@ -1637,7 +1693,8 @@
     anotar(`— Capítulo ${m.e.capitulo}: ${cap.titulo} —`);
     const P = J;
     const jugar = async () => {
-      redibujar = pintar; poner('comunidad'); pintar();
+      redibujar = pintar; poner('comunidad');
+      if (m.nueva) await repartir(P); else pintar();
       if (P.e.eventosIniciales && P.e.eventosIniciales.length && m.relato) await presentar(P, P.e.eventosIniciales, null);
       P.listo = true;
       procesarCola();
