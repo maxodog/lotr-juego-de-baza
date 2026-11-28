@@ -307,6 +307,28 @@
   const duracion = c => c.grupos ? 'Especial (2 rondas)' : (c.larga ? 'Larga (varias rondas)' : 'Corta (1 ronda)');
   const textoAmenaza = c => c.amenaza === 4 ? 'Jinetes Negros (1–4)' : (c.amenaza === 7 ? 'Amenazas (1–7)' : 'Sin Amenazas');
 
+  /* Portada: elección del juego (más adelante, las expansiones). */
+  const JUEGOS = [{ id: 'comunidad', nombre: 'La Comunidad del Anillo', detalle: '18 capítulos', img: 'dorso' }];
+  function portada() {
+    if (J) J.activa = false;
+    J = null;
+    detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
+    redibujar = () => { if (modal.classList.contains('oculto')) portada(); };
+    manejadores = { jugar: () => menu() };
+    vista.innerHTML = `
+      <div class="portada">
+        <div class="anillo-portada"><img src="${ARTE.url('anillo_si')}" alt=""></div>
+        <h1><small>El Señor de los Anillos</small>Juego de bazas</h1>
+        <div class="juegos">${JUEGOS.map((g, i) => `
+          <div class="juego-caja" data-act="jugar" style="animation-delay:${200 + i * 120}ms">
+            <div class="tapa"><img src="${ARTE.url(g.img)}" alt=""></div>
+            <b>${g.nombre}</b><span>${g.detalle}</span>
+          </div>`).join('')}</div>
+        <button class="grande jugar" data-act="jugar">Jugar</button>
+        <div class="pie">Beta · juego cooperativo para 1 jugador y 2 o 3 bots</div>
+      </div>`;
+  }
+
   function menu() {
     if (J) J.activa = false;
     J = null;
@@ -323,6 +345,7 @@
       reiniciar: () => { delete ajustes.progreso[c.n]; guardarAjustes(); menu(); },
       reglas: () => reglas(),
       cargar: () => elegirPaquete(),
+      portada: () => portada(),
       quitar: async () => { await ARTE.quitar(); fondo(); menu(); }
     };
     const ob = c.grupos ? c.grupos.flatMap(g => g.obligatorios) : c.obligatorios;
@@ -335,6 +358,7 @@
     const regalos = Object.entries(c.regalos).map(([id, r]) => `${REGALOS[r].nombre} → ${PERSONAJES[id].nombre}`).join(' · ');
     const avance = pr ? `<div class="avance">En curso: ronda ${pr.rondas + 1}${c.larga ? ` · completados ${M.requeridos(c).filter(x => pr.completados.includes(x)).length}/${M.requeridos(c).length}` : ''}${c.evento === 'moria' ? ` · eventos ${pr.eventos.length}/4` : ''}${c.grupos ? ` · grupos ${pr.grupos.length}/2` : ''}</div>` : '';
     vista.innerHTML = `
+      <button class="sec volver-portada" data-act="portada" aria-label="Portada">‹ Inicio</button>
       <div class="titulo"><span>La Comunidad del Anillo</span><small>Juego de bazas cooperativo</small></div>
       <div class="selector">
         <button class="flecha" data-act="cap:${c.n - 1}" ${c.n === 1 ? 'disabled' : ''} aria-label="Anterior">‹</button>
@@ -427,7 +451,7 @@
       e, activa: true, prueba: previo ? previo.prueba : false,
       nombres: mismaMesa && previo && previo.nombres.length === e.n ? previo.nombres : nombresBots(e.n),
       humanos: [YO], registro: mismaMesa && previo ? previo.registro : [], mensaje: '', botones: [], sel: null, nuevas: [],
-      mostrarBaza: null, resolver: null, ocultas: [], reparto: true
+      mostrarBaza: null, resolver: null, ocultas: [], reparto: true, mesa: []
     };
     const ronda = (pr ? pr.rondas : 0) + 1;
     anotar(`— Capítulo ${e.capitulo}${cap.larga || cap.grupos ? `, ronda ${ronda}` : ''}${e.evento && EVENTOS[e.evento] ? ` · ${EVENTOS[e.evento].nombre}` : ''} —`);
@@ -652,6 +676,7 @@
           const ver = !v.oculta || v.p === YO || P.prueba;
           anotar(`${quien(v.p)} juega ${ver ? nombreCarta(v.c) : `una carta de ${PALOS[v.c[0]].nombre} boca abajo`}${v.c === 'R1' ? (v.ganar ? ' y GANA la baza' : ' como un 1') : ''}.`, mio ? '' : pct);
           P.ocultas = [];
+          P.mesa.push({ p: v.p, c: v.c, ganar: v.ganar, oculta: v.oculta });
           if (!(v.p === YO && P.yaVolo && !v.origen)) {
             const desde = v.origen ? (zona(`[data-extra="${v.p}"]`) || origenJugador(v.p)) : origenJugador(v.p);
             P.volando = v.p; pintar();
@@ -674,6 +699,7 @@
           await pausa(1.15);
           await barrer(reg);
           P.mostrarBaza = null;
+          P.mesa = [];
           P.mensaje = '';
           pintar();
           break;
@@ -1016,7 +1042,8 @@
     let mesa = '';
     const enJuego = !['elegir', 'grupo'].includes(e.fase);
     if (enJuego) {
-      const jugadas = J.mostrarBaza ? J.mostrarBaza.cartas.map(j => ({ ...j, oculta: false })) : e.baza;
+      // La mesa muestra lo ya presentado (el motor puede haber cerrado la baza antes de que termine la animación).
+      const jugadas = J.mostrarBaza ? J.mostrarBaza.cartas.map(j => ({ ...j, oculta: false })) : J.mesa;
       mesa += `<div class="mesa" data-drop="mesa" style="${d.mesa}"><span>Suelta aquí</span></div>`;
       for (let p = 0; p < e.n; p++) {
         const { x, y } = pos[p].jugada;
@@ -1274,5 +1301,5 @@
   }
 
   window.__juego = () => J; // para pruebas
-  ARTE.iniciar().then(() => { fondo(); menu(); });
+  ARTE.iniciar().then(() => { fondo(); portada(); });
 })();
