@@ -1,29 +1,31 @@
 /* Interfaz. Las reglas están en motor.js y las decisiones de los bots en bots.js. */
 (function () {
-  const { PALOS, PERSONAJES, CAPITULOS } = DATOS;
+  const { PALOS, PERSONAJES, CAPITULOS, JINETES, REGALOS, EVENTOS } = DATOS;
   const M = MOTOR;
 
   const $ = s => document.querySelector(s);
-  const escena = $('#escena'), vista = $('#vista'), modal = $('#modal'), zoom = $('#zoom');
+  const escena = $('#escena'), vista = $('#vista'), modal = $('#modal'), zoom = $('#zoom'), efectos = $('#efectos');
   const YO = 0; // asiento del jugador en este dispositivo
 
   const VELOCIDADES = { Lenta: 1600, Normal: 950, 'Rápida': 450 };
+  const VUELO = { Lenta: 560, Normal: 430, 'Rápida': 280 };
+  const NOMBRES_BOTS = ['Mono', 'Ggnomo', 'Carlos', 'Max', 'Joaquin'];
 
   const memoria = {
     leer() { try { return JSON.parse(localStorage.getItem('lotr-bazas')) || {}; } catch { return {}; } },
     guardar(d) { try { localStorage.setItem('lotr-bazas', JSON.stringify(d)); } catch { /* sin almacenamiento */ } }
   };
-  const guardado = memoria.leer();
-  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Lenta', voz: true, superados: [], ...guardado };
+  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Lenta', voz: true, superados: [], progreso: {}, ...memoria.leer() };
+  if (!ajustes.progreso) ajustes.progreso = {};
   const guardarAjustes = () => memoria.guardar(ajustes);
 
   let J = null;          // partida en curso
-  let manejadores = {};  // acciones de los botones y cartas visibles
+  let manejadores = {};  // acciones de los botones visibles
   let audio = null;
 
   /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
   let escala = 1, vertical = false, ancho = 1280, alto = 620;
-  let redibujar = () => {}; // vuelve a dibujar la pantalla actual al girar o cambiar de tamaño
+  let redibujar = () => {};
   function ajustarEscala() {
     const w = window.innerWidth, h = window.innerHeight;
     vertical = h > w;
@@ -35,19 +37,27 @@
     escena.style.height = alto + 'px';
     escena.style.transform = `translate(-50%, -50%) scale(${escala})`;
   }
-  window.addEventListener('resize', () => { ajustarEscala(); ocultarZoom(); redibujar(); });
+  window.addEventListener('resize', () => { ajustarEscala(); ocultarZoom(); cancelarArrastre(); redibujar(); });
   ajustarEscala();
 
   /* ---------- textos ---------- */
-  const nombreCarta = c => c === 'R1' ? 'Anillo Único' : `${+c.slice(1)} de ${PALOS[c[0]].nombre}`;
+  const valor = M.valor;
+  function nombreCarta(c) {
+    if (c === 'R1') return 'Anillo Único';
+    if (c === 'F9') return 'Viejo Hombre Sauce (9)';
+    if (c === 'B5') return 'Balrog (5)';
+    return `${valor(c)} de ${PALOS[c[0]].nombre}`;
+  }
   const nombre = p => p === YO ? 'Tú' : J.nombres[p];
   const personaje = p => J.e.personajes[p] ? PERSONAJES[J.e.personajes[p]].nombre : '—';
-  const quien = p => J.e.personajes[p] ? `${nombre(p)} (${personaje(p)})` : nombre(p);
+  const quien = p => p === -1 ? 'la carta perdida' : (J.e.personajes[p] ? `${nombre(p)} (${personaje(p)})` : nombre(p));
   const imgPersonaje = (id, n) => id === 'frodo' ? `p_frodo${n === 3 ? 3 : 4}` : `p_${id}`;
+  const listaY = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1];
+  const verbo = (p, yo, otro) => p === YO ? yo : otro;
 
   /* ---------- cartas y zoom con traducción ---------- */
-  const carta = (img, z, extra = '', act = '', contenido = '') =>
-    `<div class="carta ${z ? 'zoomable' : ''} ${extra}" ${z ? `data-z="${z}"` : ''} ${act ? `data-act="${act}"` : ''}><img src="${ARTE.url(img)}" alt="">${contenido}</div>`;
+  const carta = (img, z, extra = '', atrib = '', contenido = '') =>
+    `<div class="carta ${z ? 'zoomable' : ''} ${extra}" ${z ? `data-z="${z}"` : ''} ${atrib}><img src="${ARTE.url(img)}" alt="" draggable="false">${contenido}</div>`;
 
   const caja = (l, t, w, h, tam, html) =>
     `<div class="tr" style="left:${l}%;top:${t}%;width:${w}%;height:${h}%;font-size:${tam}px">${html}</div>`;
@@ -57,14 +67,13 @@
     const [tipo, id, n] = clave.split(':');
     const k = altoCarta / 600;
     let img, w = altoCarta * 5 / 7, h = altoCarta, capas = '';
-    if (tipo === 'c') {
-      img = id;
-    } else if (tipo === 'p') {
+    if (tipo === 'c' || tipo === 'i') img = id;
+    else if (tipo === 'p') {
       const P = PERSONAJES[id], jug = +n || 4;
       img = imgPersonaje(id, jug);
-      capas = caja(4, 71, 92, 26.5, 19 * k, `<div>✦ ${P.objetivo(jug)}${id === 'frodo' ? ` <small>(${jug} jugadores)</small>` : ''}</div><div style="margin-top:${7 * k}px">🔨 ${P.preparacion}</div>`);
-    } else if (tipo === 't') {
-      img = 't' + id;
+      const largo = (P.objetivo(jug) + P.preparacion).length;
+      const tam = (largo > 150 ? 15.5 : largo > 110 ? 17 : 19) * k;
+      capas = caja(4, 71, 92, 26.5, tam, `<div>✦ ${P.objetivo(jug)}${id === 'frodo' ? ` <small>(${jug} jugadores)</small>` : ''}</div><div style="margin-top:${6 * k}px">🔨 ${P.preparacion}</div>`);
     } else if (tipo === 'libro') {
       img = 'libro' + id;
       w = Math.min(vertical ? 596 : 860, altoCarta * 7 / 5 * 0.95); h = w * 5 / 7;
@@ -91,11 +100,11 @@
       zoom.style.height = a.alto + 'px';
     }
     const h = parseFloat(zoom.style.height), w = parseFloat(zoom.style.width);
-    if (vertical) { // se muestra en la mitad contraria al dedo
+    if (vertical) {
       zoom.style.left = (ancho - w) / 2 + 'px';
       zoom.style.right = 'auto';
       zoom.style.top = ((y - r.top) / escala > alto / 2 ? 12 : alto - h - 12) + 'px';
-    } else { // se muestra al lado contrario del puntero
+    } else {
       const izquierda = (x - r.left) / escala > 640;
       zoom.style.top = (620 - h) / 2 + 'px';
       zoom.style.left = izquierda ? '14px' : 'auto';
@@ -104,18 +113,60 @@
     zoom.classList.remove('oculto');
   }
   function ocultarZoom() { zoomClave = null; zoom.classList.add('oculto'); }
-
   const zoomEn = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest('[data-z]'); };
 
-  // Ratón: pasar por encima. Táctil: deslizar el dedo sobre las cartas.
-  let toque = null, ignorarClickHasta = 0;
+  /* ---------- geometría y vuelos ---------- */
+  function rect(el) {
+    const r = el.getBoundingClientRect(), b = escena.getBoundingClientRect();
+    return { x: (r.left - b.left) / escala, y: (r.top - b.top) / escala, w: r.width / escala, h: r.height / escala };
+  }
+  const zona = sel => { const el = vista.querySelector(sel); return el ? rect(el) : null; };
+  function origenJugador(p) {
+    if (p === YO) return zona('.mano') && { ...zona('.mano'), x: zona('.mano').x + zona('.mano').w / 2 - 50, w: 100, h: 140 };
+    return zona(`[data-panel="${p}"] .retrato`) || zona(`[data-panel="${p}"]`);
+  }
+  const ritmo = () => VUELO[ajustes.velocidad] || 430;
+
+  function volar(img, desde, hasta, { ms = ritmo(), desvanecer = false, girar = 0 } = {}) {
+    if (!desde || !hasta || !escena.animate) return Promise.resolve();
+    const el = document.createElement('div');
+    el.className = 'volando';
+    el.style.cssText = `left:${desde.x}px;top:${desde.y}px;width:${desde.w}px;height:${desde.h}px`;
+    el.innerHTML = `<img src="${ARTE.url(img)}" alt="">`;
+    escena.appendChild(el);
+    const dx = hasta.x + hasta.w / 2 - (desde.x + desde.w / 2), dy = hasta.y + hasta.h / 2 - (desde.y + desde.h / 2);
+    const s = hasta.w / desde.w;
+    const a = el.animate([
+      { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 },
+      { transform: `translate(${dx * 0.55}px,${dy * 0.55 - 30}px) scale(${(1 + s) / 2 * 1.08}) rotate(${girar / 2}deg)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${dx}px,${dy}px) scale(${s}) rotate(${girar}deg)`, opacity: desvanecer ? 0 : 1 }
+    ], { duration: ms, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'forwards' });
+    return a.finished.then(() => el.remove(), () => el.remove());
+  }
+
+  /* ---------- ratón, toque y arrastre ---------- */
+  let toque = null, ignorarClickHasta = 0, arrastre = null;
   escena.addEventListener('pointerdown', e => {
+    if (efectos.contains(e.target)) return;
+    const cartaMano = e.target.closest('.mano .carta.arrastrable');
+    if (cartaMano && J && J.resolver) {
+      arrastre = { el: cartaMano, c: cartaMano.dataset.c, x0: e.clientX, y0: e.clientY, tipo: e.pointerType, activo: false };
+    }
     if (e.pointerType === 'mouse') return;
     ignorarClickHasta = 0;
     toque = { x: e.clientX, y: e.clientY, t: Date.now(), movido: false };
-    toque.reloj = setTimeout(() => { if (toque) mostrarZoom(zoomEn(toque.cx ?? toque.x, toque.cy ?? toque.y), toque.cx ?? toque.x, toque.cy ?? toque.y); }, 180);
+    toque.reloj = setTimeout(() => { if (toque && !(arrastre && arrastre.activo)) mostrarZoom(zoomEn(toque.cx ?? toque.x, toque.cy ?? toque.y), toque.cx ?? toque.x, toque.cy ?? toque.y); }, 200);
   });
   escena.addEventListener('pointermove', e => {
+    if (arrastre) {
+      const dx = e.clientX - arrastre.x0, dy = e.clientY - arrastre.y0;
+      if (!arrastre.activo) {
+        const lejos = Math.hypot(dx, dy);
+        if (arrastre.tipo === 'mouse' ? lejos > 6 : (dy < -18 && -dy > Math.abs(dx) * 0.9)) iniciarArrastre(e);
+        else if (arrastre.tipo !== 'mouse' && lejos > 16) arrastre = null; // deslizar de lado = ver cartas
+      }
+      if (arrastre && arrastre.activo) { moverArrastre(e); return; }
+    }
     if (e.pointerType === 'mouse') { mostrarZoom(e.target.closest('[data-z]'), e.clientX, e.clientY); return; }
     if (!toque) return;
     toque.cx = e.clientX; toque.cy = e.clientY;
@@ -123,6 +174,8 @@
     if (toque.movido) mostrarZoom(zoomEn(e.clientX, e.clientY), e.clientX, e.clientY);
   });
   function finToque(e) {
+    if (arrastre && arrastre.activo) { soltar(e); ignorarClickHasta = Date.now() + 450; }
+    arrastre = null;
     if (e.pointerType === 'mouse' || !toque) return;
     clearTimeout(toque.reloj);
     if (toque.movido || Date.now() - toque.t > 300) ignorarClickHasta = Date.now() + 450;
@@ -130,7 +183,7 @@
     ocultarZoom();
   }
   escena.addEventListener('pointerup', finToque);
-  escena.addEventListener('pointercancel', finToque);
+  escena.addEventListener('pointercancel', e => { cancelarArrastre(); finToque(e); });
   escena.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ocultarZoom(); });
   document.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -142,39 +195,156 @@
     if (manejadores[accion]) manejadores[accion](...args);
   });
 
+  function puntoEscena(e) {
+    const b = escena.getBoundingClientRect();
+    return { x: (e.clientX - b.left) / escala, y: (e.clientY - b.top) / escala };
+  }
+  function iniciarArrastre(e) {
+    ocultarZoom();
+    clearTimeout(toque && toque.reloj);
+    const a = arrastre;
+    a.activo = true;
+    a.origen = rect(a.el);
+    a.destinos = destinosValidos(a.c);
+    const f = document.createElement('div');
+    f.className = 'fantasma';
+    f.style.width = a.origen.w + 'px';
+    f.style.height = a.origen.h + 'px';
+    f.innerHTML = `<img src="${ARTE.url(a.c)}" alt="">`;
+    escena.appendChild(f);
+    a.fantasma = f;
+    a.el.classList.add('arrastrada');
+    vista.querySelectorAll('[data-drop]').forEach(el => { if (a.destinos.includes(el.dataset.drop)) el.classList.add('destino'); });
+    vista.classList.add('arrastrando');
+    moverArrastre(e);
+  }
+  function moverArrastre(e) {
+    const a = arrastre, pt = puntoEscena(e);
+    a.fantasma.style.transform = `translate(${pt.x - a.origen.w / 2}px,${pt.y - a.origen.h * 0.6}px) rotate(${Math.max(-8, Math.min(8, (pt.x - a.origen.x - a.origen.w / 2) / 30))}deg) scale(1.08)`;
+    const bajo = dropEn(e.clientX, e.clientY);
+    vista.querySelectorAll('.encima').forEach(el => { if (el !== bajo) el.classList.remove('encima'); });
+    if (bajo) bajo.classList.add('encima');
+  }
+  function dropEn(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const d = el && el.closest('[data-drop]');
+    return d && arrastre && arrastre.destinos.includes(d.dataset.drop) ? d : null;
+  }
+  function limpiarArrastre(a) {
+    if (a.fantasma) a.fantasma.remove();
+    if (a.el) a.el.classList.remove('arrastrada');
+    vista.classList.remove('arrastrando');
+    vista.querySelectorAll('.destino,.encima').forEach(el => el.classList.remove('destino', 'encima'));
+  }
+  function cancelarArrastre() { if (arrastre && arrastre.activo) limpiarArrastre(arrastre); arrastre = null; }
+
+  function soltar(e) {
+    const a = arrastre;
+    const bajo = dropEn(e.clientX, e.clientY);
+    arrastre = null;
+    const f = a.fantasma, desde = rect(f);
+    if (!bajo) {
+      // vuelve a su lugar
+      f.style.transition = 'transform .28s cubic-bezier(.3,.9,.3,1)';
+      f.style.transform = `translate(${a.origen.x}px,${a.origen.y}px)`;
+      setTimeout(() => limpiarArrastre(a), 290);
+      return;
+    }
+    const accion = accionDeDrop(a.c, bajo.dataset.drop);
+    const hasta = destinoVisual(bajo.dataset.drop) || desde;
+    limpiarArrastre(a);
+    const panel = bajo.dataset.drop.startsWith('p:') || bajo.dataset.drop === 'perdida';
+    volar(panel ? 'dorso' : a.c, desde, hasta, { ms: 260, desvanecer: panel }).then(() => {
+      if (!accion) { J.sel = a.c; J.pideAnillo = true; pintar(); return; }
+      J.yaVolo = true;
+      responder(accion);
+    });
+    J.ocultas = [a.c];
+    pintar();
+  }
+
+  function destinoVisual(drop) {
+    if (drop === 'mesa') return zona(`[data-slot="${YO}"]`);
+    if (drop === 'perdida') return zona('.perdida .carta');
+    return zona(`[data-panel="${drop.slice(2)}"] .retrato`) || zona(`[data-panel="${drop.slice(2)}"]`);
+  }
+
+  /* Destinos válidos para soltar una carta según la fase. */
+  function destinosValidos(c) {
+    const e = J.e, t = e.tarea;
+    switch (e.fase) {
+      case 'jugar': return M.cartasJugables(e, YO).includes(c) ? ['mesa'] : [];
+      case 'primera': case 'apartar': case 'guardar': return ['mesa'];
+      case 'dar': return M.cartasPasables(e, YO).includes(c) ? t.destinos.map(a => a === -1 ? 'perdida' : 'p:' + a) : [];
+      case 'devolver': return M.cartasPasables(e, YO).includes(c) ? ['p:' + t.a] : [];
+    }
+    return [];
+  }
+  function accionDeDrop(c, drop) {
+    const e = J.e;
+    switch (e.fase) {
+      case 'jugar': return c === 'R1' ? null : { t: 'jugar', c, ganar: false };
+      case 'primera': case 'apartar': case 'guardar': return { t: e.fase, c };
+      case 'dar': return { t: 'dar', a: drop === 'perdida' ? -1 : +drop.slice(2), c };
+      case 'devolver': return { t: 'devolver', c };
+    }
+    return null;
+  }
+
   /* ---------- menú ---------- */
+  const duracion = c => c.grupos ? 'Especial (2 rondas)' : (c.larga ? 'Larga (varias rondas)' : 'Corta (1 ronda)');
+  const textoAmenaza = c => c.amenaza === 4 ? 'Jinetes Negros (1–4)' : (c.amenaza === 7 ? 'Amenazas (1–7)' : 'Sin Amenazas');
+
   function menu() {
     if (J) J.activa = false;
     J = null;
-    detenerVoz(); cerrarModal(); ocultarZoom();
+    detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
     redibujar = () => { if (modal.classList.contains('oculto')) menu(); };
+    const c = CAPITULOS[ajustes.capitulo - 1];
+    const pr = ajustes.progreso[c.n];
     manejadores = {
-      cap: n => { ajustes.capitulo = +n; guardarAjustes(); menu(); },
+      cap: n => { ajustes.capitulo = Math.max(1, Math.min(18, +n)); guardarAjustes(); menu(); },
       jug: n => { ajustes.jugadores = +n; guardarAjustes(); menu(); },
       vel: v => { ajustes.velocidad = v; guardarAjustes(); menu(); },
       fin: () => { ajustes.finAnticipado = !ajustes.finAnticipado; guardarAjustes(); menu(); },
-      comenzar: () => comenzar(),
+      comenzar: () => comenzarCapitulo(false),
+      reiniciar: () => { delete ajustes.progreso[c.n]; guardarAjustes(); menu(); },
       reglas: () => reglas(),
       cargar: () => elegirPaquete(),
       quitar: async () => { await ARTE.quitar(); fondo(); menu(); }
     };
+    const ob = c.grupos ? c.grupos.flatMap(g => g.obligatorios) : c.obligatorios;
+    const nombres = (c.grupos ? c.grupos.flatMap(g => g.personajes) : c.personajes).map(id => {
+      const hecho = pr && pr.completados.includes(id);
+      return `<span class="chip-p ${ob.includes(id) ? 'oblig' : ''} ${hecho ? 'hecho' : ''}">${PERSONAJES[id].nombre.replace(/ son of .*| Gamgee| Brandybuck| Took| Greenleaf/, '')}</span>`;
+    }).join('');
+    const evento = c.evento === 'moria' ? 'Eventos de Moria (Puertas, Tumba de Balin, Larga Oscuridad y Puente)'
+      : (c.evento ? EVENTOS[c.evento].nombre : '—');
+    const regalos = Object.entries(c.regalos).map(([id, r]) => `${REGALOS[r].nombre} → ${PERSONAJES[id].nombre}`).join(' · ');
+    const avance = pr ? `<div class="avance">En curso: ronda ${pr.rondas + 1}${c.larga ? ` · completados ${M.requeridos(c).filter(x => pr.completados.includes(x)).length}/${M.requeridos(c).length}` : ''}${c.evento === 'moria' ? ` · eventos ${pr.eventos.length}/4` : ''}${c.grupos ? ` · grupos ${pr.grupos.length}/2` : ''}</div>` : '';
     vista.innerHTML = `
-      <div class="titulo">La Comunidad del Anillo<small>Juego de bazas cooperativo · Beta</small></div>
-      <div class="capitulos">${CAPITULOS.map(c => `
-        <div class="cap ${c.n === ajustes.capitulo ? 'sel' : ''}">
-          <img class="zoomable" data-z="libro:${c.n}" data-act="cap:${c.n}" src="${ARTE.url('libro' + c.n)}" alt="">
-          <p>${c.n}. ${c.titulo}${ajustes.superados.includes(c.n) ? ' ★' : ''}</p>
-        </div>`).join('')}
-      </div>
-      <div class="opciones">
-        <div class="fila">Participantes:
-          <button class="${ajustes.jugadores === 3 ? 'activo' : 'sec'}" data-act="jug:3">Tú + 2 bots</button>
-          <button class="${ajustes.jugadores === 4 ? 'activo' : 'sec'}" data-act="jug:4">Tú + 3 bots</button>
+      <div class="titulo"><span>La Comunidad del Anillo</span><small>Juego de bazas cooperativo</small></div>
+      <div class="selector">
+        <button class="flecha" data-act="cap:${c.n - 1}" ${c.n === 1 ? 'disabled' : ''} aria-label="Anterior">‹</button>
+        <div class="libro zoomable" data-z="libro:${c.n}" data-act="comenzar"><img src="${ARTE.url('libro' + c.n)}" alt=""></div>
+        <button class="flecha" data-act="cap:${c.n + 1}" ${c.n === 18 ? 'disabled' : ''} aria-label="Siguiente">›</button>
+        <div class="ficha">
+          <div class="cap-num">Capítulo ${c.n}${ajustes.superados.includes(c.n) ? ' <span class="sello">★ Superado</span>' : ''}</div>
+          <h2>${c.titulo}</h2>
+          <div class="datos-cap"><b>Personajes</b><div class="chips">${nombres}</div>
+          <div class="lineas"><div><b>Duración:</b> ${duracion(c)}</div><div><b>Amenaza:</b> ${textoAmenaza(c)}</div>
+          <div><b>Evento:</b> ${evento}</div>${regalos ? `<div><b>Regalos:</b> ${regalos}</div>` : ''}</div>${avance}</div>
         </div>
-        <div class="fila">Ritmo de los bots: ${Object.keys(VELOCIDADES).map(v => `<button class="${ajustes.velocidad === v ? 'activo' : 'sec'}" data-act="vel:${v}">${v}</button>`).join('')}</div>
-        <div data-act="fin" style="cursor:pointer"><input type="checkbox" ${ajustes.finAnticipado ? 'checked' : ''} style="pointer-events:none">Terminar la ronda apenas la victoria o la derrota sea segura</div>
+      </div>
+      <div class="capitulos-num">${CAPITULOS.map(k => `<button class="num ${k.n === c.n ? 'sel' : ''} ${ajustes.superados.includes(k.n) ? 'ok' : ''} ${ajustes.progreso[k.n] ? 'curso' : ''}" data-act="cap:${k.n}">${k.n}</button>`).join('')}</div>
+      <div class="opciones">
+        <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>
+          <div class="seg"><button class="${ajustes.jugadores === 3 ? 'activo' : ''}" data-act="jug:3">Tú + 2 bots</button><button class="${ajustes.jugadores === 4 ? 'activo' : ''}" data-act="jug:4">Tú + 3 bots</button></div></div>
+        <div class="fila"><span class="etq">Ritmo</span><div class="seg">${Object.keys(VELOCIDADES).map(v => `<button class="${ajustes.velocidad === v ? 'activo' : ''}" data-act="vel:${v}">${v}</button>`).join('')}</div></div></div>
+        <div class="fila casilla" data-act="fin"><span class="check ${ajustes.finAnticipado ? 'si' : ''}"></span>Terminar la ronda apenas el resultado sea seguro</div>
         <div class="fila">
-          <button data-act="comenzar" class="grande">Comenzar capítulo</button>
+          <button data-act="comenzar" class="grande">${pr ? 'Continuar capítulo' : 'Comenzar capítulo'}</button>
+          ${pr ? '<button class="sec" data-act="reiniciar">Reiniciar</button>' : ''}
           <button class="sec" data-act="reglas">Reglas</button>
           ${ARTE.conPaquete() ? '<button class="sec" data-act="quitar">Quitar mis cartas</button>'
             : (ARTE.enCarpeta() ? '' : '<button class="sec" data-act="cargar">Cargar mis cartas</button>')}
@@ -186,7 +356,6 @@
   function fondo() {
     document.body.style.backgroundImage = ARTE.tiene('mapa') ? `url("${ARTE.url('mapa')}")` : '';
   }
-
   function elegirPaquete() {
     const campo = document.createElement('input');
     campo.type = 'file';
@@ -205,18 +374,54 @@
   }
 
   /* ---------- partida ---------- */
-  function comenzar() {
-    cerrarModal(); ocultarZoom(); detenerVoz();
+  function nombresBots(n) {
+    const pool = NOMBRES_BOTS.slice();
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    return Array.from({ length: n }, (_, i) => i === YO ? 'Tú' : pool[i - 1]);
+  }
+
+  /* Empieza (o continúa) el capítulo seleccionado. */
+  function comenzarCapitulo(mismaMesa) {
+    const cap = CAPITULOS[ajustes.capitulo - 1];
+    const pr = ajustes.progreso[cap.n] || null;
+    if (cap.evento === 'moria') {
+      const disp = M.eventosDisponibles(cap.n, pr, ajustes.jugadores);
+      if (disp.length > 1) return elegirEvento(disp, ev => comenzar(ev, mismaMesa));
+      return comenzar(disp[0], mismaMesa);
+    }
+    comenzar(null, mismaMesa);
+  }
+
+  function elegirEvento(disp, seguir) {
+    limpiarEfectos();
+    const pr = ajustes.progreso[14];
+    abrirModal(`<div class="caja ancha"><h2>Elige el evento de Moria</h2>
+      <div class="eventos">${disp.map(id => `<div class="evento" data-act="ev:${id}">
+        ${carta('e_' + id, 'i:e_' + id)}<div><b>${EVENTOS[id].nombre}</b><p>${EVENTOS[id].regla}</p></div></div>`).join('')}</div>
+      <div class="nota">Hechos: ${pr && pr.eventos.length ? pr.eventos.map(x => EVENTOS[x].nombre).join(', ') : 'ninguno'}. El Puente se habilita al final.</div>
+      <div class="fila"><button class="sec" data-act="menu">Menú</button></div></div>`);
+    manejadores = { ev: id => { cerrarModal(); seguir(id); }, menu };
+  }
+
+  function comenzar(evento, mismaMesa) {
+    cerrarModal(); ocultarZoom(); detenerVoz(); limpiarEfectos();
     if (J) J.activa = false;
-    const e = M.nuevaRonda({ capitulo: ajustes.capitulo, jugadores: ajustes.jugadores, finAnticipado: ajustes.finAnticipado });
+    const cap = CAPITULOS[ajustes.capitulo - 1];
+    const pr = ajustes.progreso[cap.n] || null;
+    const e = M.nuevaRonda({ capitulo: cap.n, jugadores: ajustes.jugadores, finAnticipado: ajustes.finAnticipado, progreso: pr, evento });
+    const previo = J;
     J = {
-      e, activa: true, prueba: J ? J.prueba : false,
-      nombres: Array.from({ length: e.n }, (_, i) => i === YO ? 'Tú' : `Bot ${i}`),
-      humanos: [YO], registro: [], mensaje: '', botones: [], sel: null, nuevas: [], mostrarBaza: null,
-      resolver: null
+      e, activa: true, prueba: previo ? previo.prueba : false,
+      nombres: mismaMesa && previo && previo.nombres.length === e.n ? previo.nombres : nombresBots(e.n),
+      humanos: [YO], registro: mismaMesa && previo ? previo.registro : [], mensaje: '', botones: [], sel: null, nuevas: [],
+      mostrarBaza: null, resolver: null, ocultas: [], reparto: true
     };
-    anotar(`Capítulo ${e.capitulo}. Carta perdida: ${nombreCarta(e.perdida)}. ${nombre(e.frodo)} ${e.frodo === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
-    relato(() => { redibujar = pintar; pintar(); bucle(J); });
+    const ronda = (pr ? pr.rondas : 0) + 1;
+    anotar(`— Capítulo ${e.capitulo}${cap.larga || cap.grupos ? `, ronda ${ronda}` : ''}${e.evento && EVENTOS[e.evento] ? ` · ${EVENTOS[e.evento].nombre}` : ''} —`);
+    if (e.perdidas.length) anotar(`Carta${e.perdidas.length > 1 ? 's' : ''} perdida${e.perdidas.length > 1 ? 's' : ''}: ${e.perdidas.map(nombreCarta).join(', ')}.`);
+    if (e.evento !== 'espejo') anotar(`${nombre(e.portador)} ${e.portador === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
+    const jugar = () => { redibujar = pintar; pintar(); bucle(J); };
+    if (ronda === 1) relato(jugar); else jugar();
   }
 
   function relato(seguir) {
@@ -232,10 +437,11 @@
       <div class="relato">
         <div class="ampliada" data-act="alternar" style="width:${a.ancho}px;height:${a.alto}px;cursor:pointer">${traducido || !hayCarta ? a.html : original}</div>
         <div class="lado">
-          <h2 style="color:#f1d98e">${cap.titulo}</h2>
-          ${hayCarta ? '<div>Toca la carta para ver el resumen en español.</div>' : ''}
+          <div class="cap-num">Capítulo ${cap.n}</div>
+          <h2>${cap.titulo}</h2>
+          ${hayCarta ? '<div class="nota">Toca la carta para ver el resumen en español.</div>' : ''}
           <div class="aviso">${avisoVoz(cap)}</div>
-          ${ARTE.voz(cap.voz) ? `<div class="fila"><button class="sec" data-act="voz">▶ Escuchar narración</button><button class="sec" data-act="silencio">${ajustes.voz ? '🔇 Silenciar' : '🔊 Activar voz'}</button></div>` : ''}
+          ${ARTE.voz(cap.voz) ? `<div class="fila"><button class="sec" data-act="voz">▶ Escuchar</button><button class="sec" data-act="silencio">${ajustes.voz ? '🔇 Silenciar' : '🔊 Activar voz'}</button></div>` : ''}
           <button data-act="seguir" class="grande">Continuar</button>
         </div>
       </div>`);
@@ -250,14 +456,14 @@
     redibujar = () => { if (P.enRelato) dibujar(); };
     estadoVoz = '';
     avisar = () => { const el = modal.querySelector('.aviso'); if (el && P.enRelato) el.textContent = avisoVoz(cap); };
-    if (ajustes.voz) narrar(cap);
+    if (ajustes.voz && cap.voz) narrar(cap);
     dibujar();
   }
 
   /* Narración: un solo elemento de audio y aviso visible si algo falla. */
   let estadoVoz = '', avisar = () => {};
   function avisoVoz(cap) {
-    if (!cap.voz) return 'Este capítulo aún no tiene narración.';
+    if (!cap.voz) return '';
     if (!ARTE.voz(cap.voz)) return 'Sin narración: carga mis-cartas.json en el menú.';
     return estadoVoz;
   }
@@ -273,13 +479,12 @@
     a.onended = () => estado('');
     a.onerror = () => estado(`No se pudo abrir el audio (error ${a.error ? a.error.code : '?'}).`);
     a.src = ruta;
-    a.play().catch(err => estado(err.name === 'NotAllowedError' ? 'El navegador bloqueó el audio: toca «Escuchar narración».' : `No se pudo reproducir el audio (${err.name}).`));
+    a.play().catch(err => estado(err.name === 'NotAllowedError' ? 'El navegador bloqueó el audio: toca «Escuchar».' : `No se pudo reproducir el audio (${err.name}).`));
   }
   function detenerVoz() { if (audio) { audio.pause(); audio = null; } estadoVoz = ''; }
 
   const espera = ms => new Promise(r => setTimeout(r, ms));
 
-  /* Espera que el jugador pulse algo; devuelve el valor asociado. */
   function pedir(P) { return new Promise(r => { P.resolver = r; pintar(); }); }
   function responder(v) {
     if (!J || !J.resolver) return;
@@ -291,17 +496,28 @@
     P.botones = []; P.mensaje = '';
   }
 
+  function textoEspera(e, p) {
+    switch (e.fase) {
+      case 'grupo': return `${nombre(p)} elige el grupo…`;
+      case 'elegir': return `${nombre(p)} está eligiendo personaje…`;
+      case 'jugar': return `Turno de ${quien(p)}…`;
+      case 'lider': return `${quien(p)} elige quién inicia…`;
+      case 'dar': case 'devolver': return `${quien(p)} prepara un intercambio…`;
+    }
+    return `${quien(p)} prepara su carta…`;
+  }
+
   async function bucle(P) {
+    if (P.e.eventosIniciales && P.e.eventosIniciales.length) await presentar(P, P.e.eventosIniciales, null);
     while (P.activa && P.e.fase !== 'fin') {
       const e = P.e, p = M.actor(e);
       let accion, prob = null;
       if (P.humanos.includes(p)) {
-        P.sel = null; P.botones = []; P.mensaje = '';
+        P.sel = null; P.botones = []; P.mensaje = ''; P.pideAnillo = false;
         accion = await pedir(P);
-        P.sel = null; P.botones = []; P.nuevas = [];
+        P.sel = null; P.botones = []; P.nuevas = []; P.pideAnillo = false;
       } else {
-        P.mensaje = e.fase === 'elegir' ? `${nombre(p)} está eligiendo personaje…`
-          : e.fase === 'jugar' ? `Turno de ${quien(p)}…` : `${quien(p)} está preparando un intercambio…`;
+        P.mensaje = textoEspera(e, p);
         P.botones = [];
         pintar();
         const inicio = Date.now();
@@ -309,299 +525,641 @@
         if (!P.activa) return;
         const d = BOTS.decidir(e);
         accion = d.accion; prob = d.prob;
-        await espera(Math.max(0, VELOCIDADES[ajustes.velocidad] - (Date.now() - inicio)));
+        await espera(Math.max(0, VELOCIDADES[ajustes.velocidad] * (e.fase === 'jugar' ? 0.75 : 1) - (Date.now() - inicio)));
       }
       if (!P.activa) return;
       const eventos = M.aplicar(e, accion);
       await presentar(P, eventos, prob);
+      P.ocultas = [];
+      P.yaVolo = false;
     }
     if (P.activa) final(P);
   }
 
+  const imgAmenaza = (e, v) => (CAPITULOS[e.capitulo - 1].amenaza === 4 ? 't' : 'a') + v;
+
   async function presentar(P, eventos, prob) {
     const pct = prob === null || prob === undefined ? '' : ` [prueba: éxito estimado ${Math.round(prob * 100)}%]`;
+    const e = P.e;
+    const pausa = (f = 1) => { pintar(); return espera(VELOCIDADES[ajustes.velocidad] * f); };
+    const aviso = async (t, f = 1) => { P.mensaje = t; await pausa(f); };
     for (const v of eventos) {
       if (!P.activa) return;
-      const pausa = () => { pintar(); return espera(VELOCIDADES[ajustes.velocidad]); };
       const mio = P.humanos.includes(v.p ?? v.de);
       switch (v.t) {
+        case 'grupo':
+          anotar(`${nombre(v.p)} elige el grupo ${v.g + 1}.`);
+          await aviso(`${nombre(v.p)} ${verbo(v.p, 'eliges', 'elige')} el grupo ${v.g + 1}.`);
+          break;
         case 'elegir':
           anotar(`${nombre(v.p)}: elige a ${PERSONAJES[v.id].nombre}.`, mio ? '' : pct);
           break;
         case 'tomaPerdida':
-          anotar(`${quien(v.p)} agrega la carta perdida (${nombreCarta(v.c)}) a su mano.`);
-          if (v.p === YO) P.nuevas = [v.c];
-          await continuar(P, `${quien(v.p)} agrega la carta perdida: ${nombreCarta(v.c)}.`);
+          anotar(`${quien(v.p)} agrega a su mano: ${v.cartas.map(nombreCarta).join(', ')}.`);
+          if (v.p === YO) P.nuevas = v.cartas.slice();
+          await vueloGrupo(v.cartas, () => zona('.perdida .carta'), origenJugador(v.p));
+          await aviso(`${quien(v.p)} agrega la carta perdida: ${v.cartas.map(nombreCarta).join(', ')}.`, 1.2);
           break;
-        case 'amenazaRepetida':
-          anotar(`${quien(v.p)} robó el Jinete ${v.v}, que coincide con la carta perdida: roba otro.`);
+        case 'tomaTumulo':
+          anotar(`${quien(v.p)} roba ${v.k} cartas del mazo de los túmulos.`);
+          await aviso(`${quien(v.p)} roba ${v.k} cartas del mazo de los túmulos.`);
           break;
-        case 'amenaza':
-          anotar(`${quien(v.p)} roba la Amenaza ${v.v}.`);
-          P.mensaje = `${quien(v.p)} roba la Amenaza ${v.v}.`;
-          await pausa();
+        case 'cambioPerdida':
+          anotar(`${quien(v.p)} cambia una carta con la carta perdida: deja ${nombreCarta(v.c)} y toma ${nombreCarta(v.toma)}.`);
+          await aviso(`${quien(v.p)} cambia con la carta perdida: deja ${nombreCarta(v.c)} y toma ${nombreCarta(v.toma)}.`, 1.2);
+          break;
+        case 'amenaza': {
+          const ve = v.p === YO || !v.oculta || P.prueba;
+          const que = v.espada ? `la Espada: ${v.v}–${v.v + 1} bazas` : `la Amenaza ${ve ? v.v : '(oculta)'}`;
+          anotar(`${quien(v.p)} ${v.repetida ? 'roba otra vez' : (v.espada ? 'elige' : 'toma')} ${que}.`, !ve ? ` [prueba: ${v.v}]` : '');
+          await aviso(`${quien(v.p)} ${v.repetida ? 'roba otra vez' : (v.espada ? 'elige' : 'toma')} ${que}.`);
+          break;
+        }
+        case 'modo':
+          if (P.e.oculta[v.p] && v.p !== YO && !P.prueba) { anotar(`${quien(v.p)} elige su objetivo en secreto.`); break; }
+          anotar(`${quien(v.p)} elige ganar ${v.m === 'mas' ? 'MÁS' : 'MENOS'} bazas que su Amenaza.`);
+          await aviso(`${quien(v.p)}: ${v.m === 'mas' ? 'MÁS' : 'MENOS'} bazas que su Amenaza.`);
           break;
         case 'sinIntercambio':
           anotar(`${quien(v.p)} no tiene con quién intercambiar.`);
-          P.mensaje = `${quien(v.p)} no tiene con quién intercambiar.`;
-          await pausa();
+          await aviso(`${quien(v.p)} no tiene con quién intercambiar.`, 0.8);
+          break;
+        case 'aviso':
+          if (v.texto === 'derecha') { anotar('Todos pasan 1 carta a su derecha (Elrond).'); await aviso('Elrond: todos pasan a la vez 1 carta a su derecha.'); }
+          if (v.texto === 'espejo') { anotar('Espejo: cada uno da 1 carta a cada otro jugador.'); await aviso('Espejo de Galadriel: cada uno da 1 carta a cada otro jugador.'); }
+          break;
+        case 'reparto':
+          P.reparto = true;
+          await aviso('Se reparten más cartas.', 0.8);
           break;
         case 'dar':
         case 'devolver': {
           const ve = P.humanos.includes(v.de) || P.humanos.includes(v.a);
-          const verbo = v.t === 'dar' ? 'pasa' : 'devuelve';
-          const base = `${quien(v.de)} ${verbo} 1 carta a ${quien(v.a)}`;
+          const base = `${quien(v.de)} ${v.t === 'dar' ? 'pasa' : 'devuelve'} 1 carta a ${quien(v.a)}`;
           anotar(ve ? `${base}: ${nombreCarta(v.c)}.` : `${base}.`, ve ? '' : ` [prueba: ${nombreCarta(v.c)}]${pct}`);
-          if (v.a === YO) {
-            P.nuevas = [v.c];
-            if (v.t === 'devolver') await continuar(P, `${quien(v.de)} te devolvió: ${nombreCarta(v.c)}.`);
-          } else if (v.de !== YO) { P.mensaje = base + '.'; await pausa(); }
+          if (v.de !== YO || !P.yaVolo) {
+            P.mensaje = base + '.'; pintar();
+            await volar(v.a === YO ? v.c : 'dorso', origenJugador(v.de), origenJugador(v.a), { desvanecer: v.a !== YO });
+          }
+          if (v.a === YO) { P.nuevas = [v.c]; await aviso(`${quien(v.de)} te ${v.t === 'dar' ? 'pasa' : 'devuelve'}: ${nombreCarta(v.c)}.`, 1.1); }
+          else if (v.de !== YO) await pausa(0.4);
           break;
         }
-        case 'comienzo':
-          anotar(`Comienza ${quien(P.e.frodo)}.`);
+        case 'abrir':
+          anotar(`${quien(v.p)} juega con la mano boca arriba.`);
           break;
-        case 'jugar':
-          anotar(`${quien(v.p)} juega ${nombreCarta(v.c)}${v.c === 'R1' ? (v.ganar ? ' y GANA la baza' : ' como un 1') : ''}.`, mio ? '' : pct);
+        case 'apartar': case 'primera': case 'guardar': {
+          const t = v.t === 'guardar' ? 'guarda 1 carta boca abajo'
+            : (v.t === 'apartar' ? `aparta ${nombreCarta(v.c)} para la última baza` : `deja ${nombreCarta(v.c)} para la primera baza`);
+          anotar(`${quien(v.p)} ${t}.`);
+          await aviso(`${quien(v.p)} ${t}.`);
+          break;
+        }
+        case 'recuperar':
+          anotar(`${quien(v.p)} recupera su carta guardada.`);
+          await aviso(`${quien(v.p)} recupera su carta guardada.`, 0.8);
+          break;
+        case 'cuerno':
+          anotar(`Cuerno de Gondor: ${quien(v.p)} tiene más cartas de ${listaY(v.palos.map(s => PALOS[s].nombre))}.`);
+          await aviso(`Cuerno de Gondor: ${quien(v.p)} anuncia ${listaY(v.palos.map(s => PALOS[s].nombre))}.`, 1.4);
+          break;
+        case 'comienzo':
+          anotar(`Inicia la primera baza ${quien(v.p)}.`);
+          P.mensaje = `Inicia ${quien(v.p)}.`;
+          break;
+        case 'revela':
+          anotar(`Bosque Viejo: se revela ${nombreCarta(v.c)}.`);
+          await pausa(0.5);
+          break;
+        case 'balrog':
+          anotar(`Balrog: se revelan ${v.cartas.map(nombreCarta).join(', ')} (suma ${v.cartas.reduce((s, c) => s + valor(c), 0)}).`);
+          await pausa(0.5);
+          break;
+        case 'jugar': {
+          const ver = !v.oculta || v.p === YO || P.prueba;
+          anotar(`${quien(v.p)} juega ${ver ? nombreCarta(v.c) : `una carta de ${PALOS[v.c[0]].nombre} boca abajo`}${v.c === 'R1' ? (v.ganar ? ' y GANA la baza' : ' como un 1') : ''}.`, mio ? '' : pct);
+          if (!(v.p === YO && P.yaVolo && !v.origen)) {
+            P.ocultas = [];
+            const desde = v.origen ? (zona(`[data-extra="${v.p}"]`) || origenJugador(v.p)) : origenJugador(v.p);
+            P.volando = v.p; pintar();
+            await volar(ver ? v.c : 'dorso', desde, zona(`[data-slot="${v.p}"]`), { girar: v.p === YO ? 0 : (v.p % 2 ? -6 : 6) });
+            P.volando = null;
+          }
+          pintar();
+          break;
+        }
+        case 'eligeLider':
+          anotar(`${quien(v.p)} decide que inicie ${quien(v.a)}.`);
+          await aviso(`${quien(v.p)} decide que inicie ${quien(v.a)}.`);
           break;
         case 'baza': {
-          anotar(`Baza ${v.numero}: gana ${quien(v.p)}.`);
-          P.mostrarBaza = P.e.ultima;
-          await continuar(P, v.p === YO ? `Ganas la baza ${v.numero}.` : `${quien(v.p)} gana la baza ${v.numero}.`,
-            P.e.fase === 'fin' ? 'Ver resultado' : 'Continuar');
+          const reg = P.e.historial[v.numero - 1];
+          anotar(v.p === null ? `Baza ${v.numero}: nadie la gana (el Bosque Viejo la supera).` : `Baza ${v.numero}: gana ${quien(v.p)}.`);
+          P.mostrarBaza = reg;
+          P.mensaje = v.p === null ? 'El Bosque Viejo supera la carta ganadora: nadie gana la baza.'
+            : (v.p === YO ? `Ganas la baza ${v.numero}.` : `${quien(v.p)} gana la baza ${v.numero}.`);
+          await pausa(1.15);
+          await barrer(reg);
           P.mostrarBaza = null;
+          P.mensaje = '';
+          pintar();
+          break;
+        }
+        case 'derrota': {
+          const t = { brujo: `${quien(v.p)} solo podía iniciar con Anillos (Rey Brujo): pierden la ronda.`,
+            terror: `${quien(v.p)} solo podía iniciar con Colinas (Terror): pierden la ronda.`,
+            balrog: 'El Balrog supera la suma de la baza: pierden la ronda.' }[v.razon];
+          anotar(t);
+          await aviso(t, 1.6);
           break;
         }
       }
     }
   }
 
+  async function vueloGrupo(cartas, desdeF, hasta) {
+    const desde = desdeF();
+    if (!desde || !hasta) return;
+    await volar('dorso', desde, hasta, { desvanecer: true });
+  }
+
+  // Las cartas de la baza se deslizan hacia quien la ganó.
+  async function barrer(reg) {
+    const hasta = reg.ganador === null ? { x: ancho / 2 - 20, y: -160, w: 40, h: 56 } : origenJugador(reg.ganador);
+    const vuelos = reg.cartas.map((j, i) => {
+      const r = zona(`[data-slot="${j.p}"]`);
+      return espera(i * 50).then(() => volar(j.c, r, hasta, { ms: ritmo() * 0.9, desvanecer: true }));
+    });
+    vista.querySelectorAll('.jugada').forEach(el => { el.style.visibility = 'hidden'; });
+    await Promise.all(vuelos);
+  }
+
   function anotar(texto, secreto = '') { J.registro.push({ texto, secreto }); }
 
+  /* ---------- final de ronda ---------- */
   function final(P) {
     const e = P.e, r = e.resultado, cap = CAPITULOS[e.capitulo - 1];
-    if (r.victoria && !ajustes.superados.includes(e.capitulo)) { ajustes.superados.push(e.capitulo); guardarAjustes(); }
+    const pr = r.progreso;
+    if (r.capituloGanado) {
+      if (!ajustes.superados.includes(e.capitulo)) ajustes.superados.push(e.capitulo);
+      delete ajustes.progreso[e.capitulo];
+    } else if (cap.larga || cap.grupos) ajustes.progreso[e.capitulo] = pr;
+    guardarAjustes();
     pintar();
+    if (r.victoria) confeti(r.capituloGanado ? 260 : 150); else derrotaVisual();
     const filas = e.personajes.map((id, p) => {
-      const estado = M.estadoObjetivo(e, p);
-      const marca = estado === 'hecho' ? '<span class="estado hecho">✔ Cumplido</span>'
-        : estado === 'fallo' ? '<span class="estado fallo">✘ No cumplido</span>' : '<span class="estado">… Pendiente</span>';
-      return `<tr><td>${nombre(p)}</td><td><b>${PERSONAJES[id].nombre}</b></td><td class="obj">${objetivoTexto(p)}</td><td class="marca">${marca}</td></tr>`;
+      const ok = r.cumplidos[p];
+      const marca = r.mithril === p ? '<span class="estado hecho">✔ Cota de Mithril</span>'
+        : (ok ? '<span class="estado hecho">✔ Cumplido</span>' : '<span class="estado fallo">✘ No cumplido</span>');
+      return `<tr><td>${nombre(p)}</td><td><b>${PERSONAJES[id].nombre}</b></td><td class="obj">${objetivoTexto(p, true)}</td><td class="marca">${marca}</td></tr>`;
     }).join('');
-    const siguiente = r.victoria && e.capitulo < CAPITULOS.length;
-    abrirModal(`<div class="caja">
-      <h2>${r.victoria ? 'Victoria' : 'Derrota'} · Capítulo ${cap.n}</h2>
-      ${r.anticipado ? '<div style="text-align:center">Ronda terminada anticipadamente: el resultado ya era seguro.</div>' : ''}
-      <table class="resultado">${filas}</table>
+    const largo = cap.larga || cap.grupos;
+    let estadoCap = '';
+    if (largo && !r.capituloGanado) {
+      const faltan = cap.grupos ? [0, 1].filter(g => !pr.grupos.includes(g)).map(g => `Grupo ${g + 1}`)
+        : M.requeridos(cap).filter(x => !pr.completados.includes(x)).map(x => PERSONAJES[x].nombre);
+      if (cap.evento === 'moria') faltan.push(...['puertas', 'tumba', 'oscuridad', 'puente'].filter(x => !pr.eventos.includes(x)).map(x => EVENTOS[x].nombre));
+      estadoCap = `<div class="nota">Falta completar: ${faltan.join(', ') || '—'}.${pr.mithril ? ' La Cota de Mithril ya se usó.' : ''}</div>`;
+    }
+    const titulo = r.capituloGanado ? 'Capítulo superado' : (r.victoria ? 'Ronda superada' : 'Derrota');
+    const siguiente = r.capituloGanado && e.capitulo < CAPITULOS.length;
+    abrirModal(`<div class="caja resultado-caja ${r.victoria ? 'gano' : 'perdio'}">
+      <h2>${titulo} · Capítulo ${cap.n}</h2>
+      ${r.derrota ? `<div class="nota">${{ brujo: 'Rey Brujo: no se pudo evitar iniciar con Anillos.', terror: 'Terror: no se pudo evitar iniciar con Colinas.', balrog: 'El Balrog superó la suma de una baza.' }[r.derrota.razon]}</div>` : ''}
+      ${r.anticipado && !r.derrota ? '<div class="nota">Ronda terminada antes: el resultado ya era seguro.</div>' : ''}
+      ${r.mithril !== null ? `<div class="nota">Se usó la Cota de Mithril para ${PERSONAJES[e.personajes[r.mithril]].nombre}.</div>` : ''}
+      <table class="resultado">${filas}</table>${estadoCap}
       <div class="fila">
         ${siguiente ? '<button data-act="siguiente">Siguiente capítulo</button>' : ''}
-        <button data-act="repetir">${r.victoria ? 'Repetir capítulo' : 'Reintentar'}</button>
+        ${largo && r.victoria && !r.capituloGanado ? '<button data-act="ronda">Siguiente ronda</button>' : ''}
+        ${!r.victoria ? `<button data-act="ronda">${largo ? 'Reintentar ronda' : 'Reintentar'}</button>` : ''}
+        ${largo && !r.victoria ? '<button class="sec" data-act="reinicio">Reiniciar capítulo</button>' : ''}
+        ${r.capituloGanado ? '<button class="sec" data-act="repetir">Repetir capítulo</button>' : ''}
         <button class="sec" data-act="registro">Registro</button>
         <button class="sec" data-act="menu">Menú</button>
       </div></div>`);
     manejadores = {
-      siguiente: () => { ajustes.capitulo = e.capitulo + 1; guardarAjustes(); comenzar(); },
-      repetir: () => comenzar(),
+      siguiente: () => { ajustes.capitulo = e.capitulo + 1; guardarAjustes(); comenzarCapitulo(false); },
+      ronda: () => comenzarCapitulo(true),
+      reinicio: () => { delete ajustes.progreso[e.capitulo]; guardarAjustes(); comenzarCapitulo(false); },
+      repetir: () => comenzarCapitulo(false),
       registro: () => registro(() => final(P)),
       menu
     };
   }
 
-  /* ---------- mesa ---------- */
-  function objetivoTexto(p) {
-    const e = J.e, id = e.personajes[p];
-    if (id === 'sam' && e.amenaza[p] !== null) return `Gana el ${e.amenaza[p]} de Colinas.`;
-    if (id === 'maggot' && e.amenaza[p] !== null) return `Gana 2 o más cartas de valor ${e.amenaza[p]}.`;
-    return PERSONAJES[id].objetivo(e.n);
+  /* ---------- objetivos y progreso ---------- */
+  function amenazaVisible(p) {
+    const e = J.e;
+    if (e.amenaza[p] === null) return null;
+    if (p === YO || !e.oculta[p] || J.prueba || M.estadoObjetivo(e, p) === 'hecho') return e.amenaza[p];
+    return null;
+  }
+  function objetivoTexto(p, final = false) {
+    const e = J.e, id = e.personajes[p], P = PERSONAJES[id];
+    const v = final ? e.amenaza[p] : amenazaVisible(p);
+    let t = P.objetivo(e.n, v, (final || v !== null) ? e.modo[p] : null);
+    if (e.rango[p]) t = `Gana entre ${e.rango[p][0]} y ${e.rango[p][1]} bazas.`;
+    if (id === 'gimli' && e.evento === 'tumba') t = 'Gana 4 Montañas de valores consecutivos.';
+    if (id === 'gandalf' && e.evento === 'saruman') t = 'Gana una carta de cada valor del 1 al 8.';
+    if (id === 'gandalf' && e.evento === 'puertas') t += ' Además, gana al menos 1 Colina, 1 Montaña y 1 Bosque.';
+    if (e.jinete[p] === 'aliento') t += ' No ganes ninguna carta de valor 8.';
+    return t;
   }
 
   function progreso(p) {
     const e = J.e, id = e.personajes[p];
     if (!id) return '';
     const g = e.ganadas[p];
-    let t = `Bazas: ${e.bazas[p]}`;
-    if (id === 'frodo') t += `<br>Anillos: ${g.filter(c => c[0] === 'R').length}/${e.n === 3 ? 4 : 2}`;
-    if (id === 'maggot' && e.amenaza[p] !== null) t += `<br>Cartas ${e.amenaza[p]}: ${g.filter(c => M.valor(c) === e.amenaza[p]).length}/2`;
-    if (id === 'sam' && e.amenaza[p] !== null) t += `<br>Busca: ${e.amenaza[p]} Colinas`;
+    const cuenta = f => g.filter(f).length;
+    const v = amenazaVisible(p);
+    const lin = [`Bazas: <strong>${e.bazas[p]}</strong>`];
+    if (id === 'frodo') { const s = M.asientoDe(e, 'sam_c'); lin.push(`Anillos: ${cuenta(c => c[0] === 'R') + (s >= 0 ? e.ganadas[s].filter(c => c[0] === 'R').length : 0)}/${e.n === 3 ? 4 : 2}`); }
+    if (id === 'maggot' && v !== null) lin.push(`Valor ${v}: ${cuenta(c => valor(c) === v)}/2`);
+    if (['sam', 'gimli', 'legolas', 'haldir', 'orophin', 'sam_c', 'legolas_c', 'gimli_c'].includes(id) && v !== null && !(id === 'gimli' && e.evento === 'tumba')) {
+      const palos = PERSONAJES[id].amenaza;
+      lin.push('Busca: ' + palos.map(s => `${g.includes(s + v) ? '✔' : ''}${v} ${PALOS[s].singular}`).join(', '));
+    }
+    if (id === 'glorfindel') lin.push(`Sombras: ${cuenta(c => c[0] === 'S')}/8`);
+    if (id === 'gloin' || id === 'arwen') { const s = id === 'gloin' ? 'M' : 'F'; lin.push(`${PALOS[s].nombre}: ${cuenta(c => c[0] === s)}`); }
+    if (['radagast', 'shadowfax', 'gwaihir'].includes(id)) {
+      const s = { radagast: 'F', shadowfax: 'H', gwaihir: 'M' }[id];
+      lin.push(`Bazas con ${PALOS[s].singular}: ${e.historial.filter(h => h.ganador === p && h.cartas.some(j => j.c[0] === s)).length}/2`);
+    }
+    if (id === 'gandalf' && e.evento === 'saruman') lin.push('Valores: ' + ([1, 2, 3, 4, 5, 6, 7, 8].filter(r => g.some(c => valor(c) === r)).join(' ') || '—'));
+    if (id === 'strider' && v !== null && e.modo[p]) lin.push(`${e.modo[p] === 'mas' ? 'Más' : 'Menos'} de ${v}`);
+    if (e.rango[p]) lin.push(`Meta: ${e.rango[p][0]}–${e.rango[p][1]}`);
+    if (['aragorn', 'aragorn_c'].includes(id) && v !== null && !e.rango[p]) lin.push(`Meta: ${v}`);
+    if (e.cuerno && e.cuerno.p === p) lin.push(`Cuerno: ${e.cuerno.palos.map(s => PALOS[s].nombre).join(', ')}`);
     const est = M.estadoObjetivo(e, p, !(p === YO || J.prueba));
-    if (est === 'hecho') t += '<br><span class="estado hecho">★ Cumplido</span>';
-    if (est === 'fallo') t += '<br><span class="estado fallo">✘ Fallado</span>';
-    return t;
+    if (est === 'hecho') lin.push('<span class="estado hecho">★ Cumplido</span>');
+    if (est === 'fallo') lin.push('<span class="estado fallo">✘ Fallado</span>');
+    return lin.join('<br>');
   }
 
-  const ordenar = mano => mano.slice().sort((a, b) => 'HMFSR'.indexOf(a[0]) - 'HMFSR'.indexOf(b[0]) || M.valor(a) - M.valor(b));
+  const ORDEN = 'HMFSVR';
+  const ordenar = mano => mano.slice().sort((a, b) => ORDEN.indexOf(a[0]) - ORDEN.indexOf(b[0]) || valor(a) - valor(b));
 
   /* Posiciones de las bazas jugadas y de los paneles de los otros jugadores. */
   function disposicion(n) {
     if (!vertical) {
-      const abajo = { x: 594, y: 290 };
-      if (n === 3) return { w: 92, h: 129, pos: [{ jugada: abajo },
-        { jugada: { x: 430, y: 200 }, panel: 'left:8px;top:150px;width:200px' },
-        { jugada: { x: 758, y: 200 }, panel: 'right:8px;top:150px;width:200px' }],
-        perdida: { x: 236, y: 168 }, anillo: { x: 954, y: 180 } };
-      return { w: 92, h: 129, pos: [{ jugada: abajo },
-        { jugada: { x: 464, y: 224 }, panel: 'left:8px;top:150px;width:200px' },
-        { jugada: { x: 594, y: 156 }, panel: 'left:520px;top:64px;width:240px;height:88px', compacto: true },
-        { jugada: { x: 724, y: 224 }, panel: 'right:8px;top:150px;width:200px' }],
-        perdida: { x: 236, y: 168 }, anillo: { x: 954, y: 180 } };
+      const abajo = { x: 594, y: 296 };
+      const base = { w: 92, h: 129, perdida: { x: 232, y: 150 }, anillo: { x: 954, y: 156 }, extra: { x: 954, y: 292 }, mesa: 'left:410px;top:120px;width:460px;height:330px' };
+      if (n === 3) return { ...base, pos: [{ jugada: abajo },
+        { jugada: { x: 440, y: 200 }, panel: 'left:8px;top:72px;width:206px' },
+        { jugada: { x: 748, y: 200 }, panel: 'right:8px;top:72px;width:206px' }] };
+      return { ...base, pos: [{ jugada: abajo },
+        { jugada: { x: 464, y: 226 }, panel: 'left:8px;top:72px;width:206px' },
+        { jugada: { x: 594, y: 156 }, panel: 'left:470px;top:66px;width:340px', compacto: true },
+        { jugada: { x: 724, y: 226 }, panel: 'right:8px;top:72px;width:206px' }],
+        mesa: 'left:410px;top:150px;width:460px;height:300px' };
     }
-    const arriba = 356, abajo = alto - 566;          // zona central disponible
+    const arriba = 356, abajo = alto - 566;
     const h = Math.min(160, Math.floor((abajo - arriba) / 2)), w = Math.round(h * 5 / 7);
     const cx = 310 - w / 2, medio = Math.round((arriba + abajo - h) / 2), sep = w + 28;
     const yo = { jugada: { x: cx, y: abajo - h } };
     const pos = n === 3
-      ? [yo, { jugada: { x: cx - sep, y: medio - 20 }, panel: 'left:8px;top:90px;width:297px' },
-             { jugada: { x: cx + sep, y: medio - 20 }, panel: 'right:8px;top:90px;width:297px' }]
-      : [yo, { jugada: { x: cx - sep, y: medio }, panel: 'left:6px;top:90px;width:198px' },
-             { jugada: { x: cx, y: arriba }, panel: 'left:211px;top:90px;width:198px' },
-             { jugada: { x: cx + sep, y: medio }, panel: 'right:6px;top:90px;width:198px' }];
-    return { w, h, pos, perdida: { x: 12, y: medio - 10 }, anillo: { x: 512, y: medio } };
+      ? [yo, { jugada: { x: cx - sep, y: medio - 20 }, panel: 'left:8px;top:92px;width:297px' },
+             { jugada: { x: cx + sep, y: medio - 20 }, panel: 'right:8px;top:92px;width:297px' }]
+      : [yo, { jugada: { x: cx - sep, y: medio }, panel: 'left:6px;top:92px;width:198px' },
+             { jugada: { x: cx, y: arriba }, panel: 'left:211px;top:92px;width:198px' },
+             { jugada: { x: cx + sep, y: medio }, panel: 'right:6px;top:92px;width:198px' }];
+    return { w, h, pos, perdida: { x: 12, y: medio - 10 }, anillo: { x: 512, y: medio - 30 }, extra: { x: 498, y: medio + 96 },
+      mesa: `left:${cx - sep - 10}px;top:${arriba - 6}px;width:${2 * sep + w + 20}px;height:${abajo - arriba + 12}px` };
+  }
+
+  function mini(cartas, cara) {
+    return `<div class="mini ${cara ? 'abierta' : ''}">${cartas.map(c => cara ? carta(c, 'c:' + c) : carta('dorso', null)).join('')}</div>`;
+  }
+
+  // Cartas pequeñas al lado del personaje: Amenaza, Jinete, regalo.
+  function insignias(p) {
+    const e = J.e, out = [];
+    const id = e.personajes[p];
+    if (e.rango[p]) out.push(carta('g_espada', 'i:g_espada', 'amenaza'));
+    else if (id === 'gimli' && e.evento === 'tumba') out.push(carta('e_tumba', 'i:e_tumba', 'amenaza'));
+    else if (e.amenaza[p] !== null) {
+      const v = amenazaVisible(p);
+      const k = v === null ? (CAPITULOS[e.capitulo - 1].amenaza === 4 ? 't_dorso' : 'a_dorso') : imgAmenaza(e, v);
+      out.push(carta(k, 'i:' + k, 'amenaza'));
+    }
+    if (e.jinete[p]) out.push(carta('j_' + e.jinete[p], 'i:j_' + e.jinete[p], 'amenaza'));
+    if (e.regalo[p] && e.regalo[p] !== 'espada') out.push(carta('g_' + e.regalo[p], 'i:g_' + e.regalo[p], 'amenaza' + (e.regalo[p] === 'mithril' && e.progreso.mithril ? ' gastada' : '')));
+    if (e.modo[p] && (p === YO || !e.oculta[p] || J.prueba)) out.push(`<div class="ficha-modo">${e.modo[p] === 'mas' ? 'MÁS' : 'MENOS'}</div>`);
+    return out.join('');
+  }
+  function extras(p) {
+    const e = J.e, out = [];
+    if (e.apartada[p]) out.push(`<div class="extra" data-extra="${p}" title="Última baza">${carta(e.apartada[p], 'c:' + e.apartada[p])}<span>última</span></div>`);
+    if (e.adelantada[p]) out.push(`<div class="extra" data-extra="${p}">${carta(e.adelantada[p], 'c:' + e.adelantada[p])}<span>1.ª baza</span></div>`);
+    if (e.guardada[p]) out.push(`<div class="extra">${p === YO || J.prueba ? carta(e.guardada[p], 'c:' + e.guardada[p]) : carta('dorso', null)}<span>guardada</span></div>`);
+    return out.length ? `<div class="extras">${out.join('')}</div>` : '';
   }
 
   function panel(p, d) {
     const e = J.e, id = e.personajes[p];
     const turno = e.fase !== 'fin' && M.actor(e) === p && !J.mostrarBaza;
-    const cartaP = id ? carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, 'retrato', '',
-      M.estadoObjetivo(e, p, !J.prueba) === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '')
+    const est = id ? M.estadoObjetivo(e, p, !J.prueba) : 'abierto';
+    const cartaP = id ? carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `retrato ${est}`, '',
+      est === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '')
       : carta('dorso', null, 'retrato');
-    const mano = J.prueba ? `<div class="mini abierta">${ordenar(e.manos[p]).map(c => carta(c, 'c:' + c)).join('')}</div>` : '';
-    const am = e.amenaza[p] !== null ? carta('t' + e.amenaza[p], 't:' + e.amenaza[p], 'amenaza') : '';
-    const titulo = `<b>${J.nombres[p]}${p === e.frodo ? ' 💍' : ''} · ${e.manos[p].length} 🂠</b>`;
-    const detalle = `${personaje(p)}<br>${progreso(p)}`;
-    const clase = `panel ${turno ? 'turno' : ''} ${J.prueba ? 'prueba' : ''}`;
-    if (vertical) return `<div class="${clase}" style="${d.panel}">
-      <div class="info">${titulo}</div><div class="cartas">${cartaP}${am}</div><div class="info">${detalle}</div>${mano}</div>`;
-    return `<div class="${clase} ${d.compacto ? 'compacto' : ''}" style="${d.panel}${d.compacto && J.prueba ? ';width:480px;left:400px' : ''}">
-      <div style="display:flex;gap:8px">${cartaP}<div class="info">${titulo}${detalle}</div>${am}</div>${mano}</div>`;
+    const abierta = e.abierta[p] || J.prueba;
+    const mano = abierta ? mini(ordenar(e.manos[p]), true) : '';
+    const titulo = `<b>${J.nombres[p]}${p === e.portador && e.evento !== 'espejo' ? ' <span class="token">💍</span>' : ''}</b>`;
+    const detalle = `<div class="pj">${personaje(p)} <span class="cuenta">· ${e.manos[p].length} cartas</span></div>${progreso(p)}`;
+    const objetivo = J.resolver && M.actor(e) === YO && ((e.fase === 'dar' && e.tarea.destinos.includes(p)) || (e.fase === 'devolver' && e.tarea.a === p));
+    const clase = `panel ${turno ? 'turno' : ''} ${objetivo ? 'objetivo' : ''} ${J.prueba || e.abierta[p] ? 'prueba' : ''}`;
+    const drop = `data-drop="p:${p}" data-panel="${p}"`;
+    if (vertical) return `<div class="${clase}" style="${d.panel}" ${drop}>
+      <div class="info">${titulo}</div><div class="cartas">${cartaP}<div class="ins">${insignias(p)}</div>${extras(p)}</div><div class="info">${detalle}</div>${mano}</div>`;
+    return `<div class="${clase} ${d.compacto ? 'compacto' : ''}" style="${d.panel}${d.compacto && abierta ? ';width:520px;left:380px' : ''}" ${drop}>
+      <div class="fila-panel">${cartaP}<div class="info">${titulo}${detalle}</div>${d.compacto ? `<div class="ins">${insignias(p)}</div>` : ''}</div>${!d.compacto && insignias(p) ? `<div class="ins fila-ins">${insignias(p)}</div>` : ''}${extras(p)}${mano}</div>`;
+  }
+
+  /* Indicaciones y botones del turno del jugador. */
+  function instrucciones(e) {
+    const t = e.tarea;
+    let mensaje = '', botones = '';
+    const dest = xs => listaY(xs.map(a => a === -1 ? 'la carta perdida' : quien(a)));
+    switch (e.fase) {
+      case 'grupo': {
+        const cap = CAPITULOS[e.capitulo - 1];
+        mensaje = 'Elige el grupo de esta ronda:';
+        botones = M.accionesLegales(e).map(a => `<button data-act="boton:grupo${a.g}">Grupo ${a.g + 1}: ${cap.grupos[a.g].personajes.map(id => PERSONAJES[id].nombre.split(' ')[0]).join(', ')}</button>`).join('');
+        break;
+      }
+      case 'elegir':
+        mensaje = J.sel ? '' : 'Toca tu personaje (★ = obligatorio).';
+        if (J.sel) botones = `<button data-act="confirmar">Elegir a ${PERSONAJES[J.sel].nombre}</button>`;
+        break;
+      case 'dar':
+        if (t.cada && !t.devolucion) mensaje = t.destinos.length === 1 && !t.simultaneo ? `Arrastra 1 carta hacia ${dest(t.destinos)}.` : `Arrastra 1 carta hacia cada uno. Faltan: ${dest(t.destinos)}.`;
+        else if (t.cada) mensaje = `Intercambio simultáneo: arrastra 1 carta hacia cada uno. Faltan: ${dest(t.destinos)}.`;
+        else mensaje = `Intercambio: arrastra 1 carta hacia ${dest(t.destinos)}.`;
+        if (t.simultaneo && e.bloqueadas.length) mensaje += ' (No puedes pasar las que acabas de recibir.)';
+        break;
+      case 'devolver':
+        mensaje = `${quien(t.a)} te pasó ${nombreCarta(t.recibida)}. Arrastra 1 carta hacia ${nombre(t.a)} para devolver${t.simultaneo ? ' (no puede ser la misma)' : ''}.`;
+        break;
+      case 'repetir':
+        mensaje = `Tu Amenaza es ${e.amenaza[YO]}. Meriadoc permite robar otra una vez.`;
+        botones = '<button data-act="boton:rep0">Conservar</button><button class="sec" data-act="boton:rep1">Robar otra</button>';
+        break;
+      case 'modo':
+        mensaje = `Tu Amenaza es ${e.amenaza[YO]}. ¿Ganarás más o menos bazas que ese número?`;
+        botones = `<button data-act="boton:mas">Más de ${e.amenaza[YO]}</button><button data-act="boton:menos">Menos de ${e.amenaza[YO]}</button>`;
+        break;
+      case 'valor':
+        mensaje = t.espada ? 'La Espada que estaba Rota: elige cuántas bazas ganarás.' : (t.devolver ? 'Elige una de las dos Amenazas robadas:' : 'Elige tu Amenaza (cuántas bazas exactas ganarás):');
+        botones = t.opciones.map(v => `<button data-act="boton:v${v}">${t.espada ? `${v}–${v + 1}` : v}</button>`).join('');
+        break;
+      case 'apartar': mensaje = 'Arrastra a la mesa la carta que apartas para la última baza.'; break;
+      case 'primera': mensaje = 'Arrastra a la mesa la carta que se jugará en la primera baza.'; break;
+      case 'guardar': mensaje = 'Arrastra a la mesa la carta que guardas boca abajo.'; break;
+      case 'lider':
+        mensaje = 'Ganaste la baza: elige quién inicia la siguiente.';
+        botones = M.accionesLegales(e).map(a => `<button data-act="boton:l${a.a}">${a.a === YO ? 'Yo' : quien(a.a)}</button>`).join('');
+        break;
+      case 'jugar':
+        if (J.pideAnillo) {
+          mensaje = 'Anillo Único:';
+          botones = '<button data-act="anillo:1">Ganar la baza</button><button data-act="anillo:0">Jugarlo como 1</button><button class="sec" data-act="anillo:x">Cancelar</button>';
+        } else {
+          mensaje = e.baza.length ? (e.baza[0].c[0] && M.cartasJugables(e, YO).some(c => c[0] === e.baza[0].c[0]) ? `Tu turno: arrastra una carta de ${PALOS[e.baza[0].c[0]].nombre} a la mesa.` : 'Tu turno: no tienes el palo, arrastra cualquier carta a la mesa.')
+            : 'Tu turno: arrastra a la mesa la carta con la que inicias.';
+          if (e.guardada[YO]) botones = '<button class="sec" data-act="recuperar">Recuperar carta guardada</button>';
+        }
+        break;
+    }
+    return { mensaje, botones };
+  }
+
+  const BOTON_ACCION = {
+    rep0: { t: 'repetir', si: false }, rep1: { t: 'repetir', si: true },
+    mas: { t: 'modo', m: 'mas' }, menos: { t: 'modo', m: 'menos' }
+  };
+  function accionBoton(v) {
+    if (v === 'ok') return 'ok';
+    if (BOTON_ACCION[v]) return BOTON_ACCION[v];
+    if (v.startsWith('grupo')) return { t: 'grupo', g: +v.slice(5) };
+    if (v.startsWith('v')) return { t: 'valor', v: +v.slice(1) };
+    if (v.startsWith('l')) return { t: 'lider', a: +v.slice(1) };
+    return v;
+  }
+
+  function cartasArrastrables(e) {
+    switch (e.fase) {
+      case 'jugar': return J.pideAnillo ? [] : M.cartasJugables(e, YO);
+      case 'dar': case 'devolver': return M.cartasPasables(e, YO);
+      case 'apartar': case 'primera': return e.manos[YO].filter(c => c !== 'R1');
+      case 'guardar': return e.manos[YO].slice();
+    }
+    return null;
+  }
+
+  function primeraVez(k) {
+    J.animados = J.animados || {};
+    if (J.animados[k]) return false;
+    J.animados[k] = true;
+    return true;
   }
 
   function pintar() {
     if (!J) return;
+    if (arrastre && arrastre.activo) return; // no interrumpir un arrastre
     const e = J.e, cap = CAPITULOS[e.capitulo - 1], d = disposicion(e.n), pos = d.pos;
     const miTurno = !!J.resolver && J.humanos.includes(M.actor(e)) && !J.botones.some(b => b[1] === 'ok');
     let mensaje = J.mensaje, botones = J.botones.map(([t, v]) => `<button data-act="boton:${v}">${t}</button>`).join('');
-    let acciones = {};
-
-    // Cartas de la mano disponibles según la fase
     let validas = null;
-    if (miTurno && e.fase === 'jugar') {
-      validas = M.cartasJugables(e, YO);
-      mensaje = e.baza.length ? `Tu turno: sigue ${PALOS[e.baza[0].c[0]].nombre} si puedes.` : 'Tu turno: inicias la baza.';
-      if (J.sel === 'R1') botones = '<button data-act="jugar:1">Jugar y GANAR la baza</button><button class="sec" data-act="jugar:0">Jugar como 1 de Anillos</button>';
-      else if (J.sel) botones = `<button data-act="jugar:0">Jugar ${nombreCarta(J.sel)}</button>`;
-    } else if (miTurno && e.fase === 'dar') {
-      validas = M.cartasPasables(e, YO);
-      const destinos = e.intercambio.destinos;
-      mensaje = J.sel ? `Pasar ${nombreCarta(J.sel)} a:` : `Intercambio: elige 1 carta para pasar a ${destinos.map(quien).join(' o ')}.`;
-      if (J.sel) botones = destinos.map(a => `<button data-act="dar:${a}">${quien(a)}</button>`).join('');
-    } else if (miTurno && e.fase === 'devolver') {
-      validas = M.cartasPasables(e, YO);
-      const de = e.intercambio.de;
-      mensaje = `${quien(de)} te pasó ${nombreCarta(e.intercambio.recibida)}. Elige 1 carta para devolver.`;
-      if (J.sel) botones = `<button data-act="devolver">Devolver ${nombreCarta(J.sel)}</button>`;
+    if (miTurno) {
+      const ins = instrucciones(e);
+      mensaje = ins.mensaje; botones = ins.botones;
+      validas = cartasArrastrables(e);
     }
 
     // Elección de personaje
     let eleccion = '';
-    if (e.fase === 'elegir') {
-      const elegibles = M.personajesElegibles(e);
-      const libres = cap.personajes.filter(id => !e.personajes.includes(id));
+    if (e.fase === 'elegir' || e.fase === 'grupo') {
+      const { pool, oblig } = M.config(e);
+      const elegibles = e.fase === 'elegir' ? M.personajesElegibles(e) : [];
+      const libres = e.fase === 'grupo' ? [] : pool.filter(id => !e.personajes.includes(id));
       let medida = '';
       if (vertical) {
-        const filas = Math.ceil(libres.length / 3);
-        const h = Math.min(250, Math.floor((alto - 436 - 358 - 14 * (filas - 1)) / filas));
+        const filas = Math.ceil(libres.length / 4);
+        const h = Math.min(230, Math.floor((alto - 436 - 358 - 12 * (filas - 1)) / Math.max(1, filas)));
         medida = `width:${Math.round(h * 5 / 7)}px;height:${h}px`;
-      }
-      eleccion = '<div class="eleccion">' + libres.map(id => {
-        const ok = elegibles.includes(id);
-        const estrella = cap.obligatorios.includes(id) ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '';
-        return carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `${ok ? '' : 'no'} ${J.sel === id ? 'sel' : ''}`, miTurno && ok ? 'personaje:' + id : '', estrella)
-          .replace('class="carta', `style="${medida}" class="carta`);
+      } else if (libres.length > 5) medida = 'width:116px;height:162px';
+      const hechos = e.progreso.completados;
+      eleccion = `<div class="eleccion ${primeraVez('eleccion') ? 'sube' : ''}">` + libres.map((id, i) => {
+        const ok = miTurno && elegibles.includes(id);
+        const marca = (oblig.includes(id) ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') +
+          (hechos.includes(id) ? '<span class="completado">✔ completado</span>' : '');
+        return carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `${ok || !miTurno ? '' : 'no'} ${J.sel === id ? 'sel' : ''}`,
+          `style="${medida};animation-delay:${i * 40}ms" ${ok ? `data-act="personaje:${id}"` : ''}`, marca);
       }).join('') + '</div>';
-      if (miTurno) {
-        mensaje = J.sel ? '' : 'Elige tu personaje (★ = alguien debe elegirlo).';
-        if (J.sel) botones = `<button data-act="confirmar">Elegir a ${PERSONAJES[J.sel].nombre}</button>`;
-      }
     }
 
     // Mesa
     let mesa = '';
-    if (e.fase !== 'elegir') {
-      const jugadas = J.mostrarBaza ? J.mostrarBaza.cartas : e.baza;
+    const enJuego = !['elegir', 'grupo'].includes(e.fase);
+    if (enJuego) {
+      const jugadas = J.mostrarBaza ? J.mostrarBaza.cartas.map(j => ({ ...j, oculta: false })) : e.baza;
+      mesa += `<div class="mesa" data-drop="mesa" style="${d.mesa}"><span>Suelta aquí</span></div>`;
       for (let p = 0; p < e.n; p++) {
         const { x, y } = pos[p].jugada;
         const j = jugadas.find(k => k.p === p);
-        if (!j) { mesa += `<div class="hueco" style="left:${x}px;top:${y}px;width:${d.w}px;height:${d.h}px"></div>`; continue; }
+        const estilo = `left:${x}px;top:${y}px;width:${d.w}px;height:${d.h}px`;
+        if (!j || J.ocultas.includes(j.c) || J.volando === p) { mesa += `<div class="hueco" data-slot="${p}" style="${estilo}"></div>`; continue; }
         const gana = J.mostrarBaza && J.mostrarBaza.ganador === p;
-        mesa += `<div class="jugada ${gana ? 'gana' : ''}" style="left:${x}px;top:${y}px;width:${d.w}px;height:${d.h}px">${carta(j.c, 'c:' + j.c)}${j.c === 'R1' && j.ganar ? '<div class="etiqueta">GANA</div>' : ''}</div>`;
+        const tapada = j.oculta && p !== YO && !J.prueba;
+        mesa += `<div class="jugada ${gana ? 'gana' : ''} ${J.mostrarBaza && !gana ? 'pierde' : ''}" data-slot="${p}" style="${estilo}">${tapada ? carta('dorso', null, '', '', `<div class="palo-oculto">${PALOS[j.c[0]].nombre}</div>`) : carta(j.c, 'c:' + j.c)}${j.c === 'R1' && j.ganar ? '<div class="etiqueta">GANA</div>' : ''}</div>`;
       }
     }
 
-    const tomada = e.perdidaEn !== null;
-    const eligiendo = vertical && e.fase === 'elegir'; // la carta perdida baja para no tapar los personajes
+    // Carta(s) perdida(s), token del Anillo, cartas reveladas
+    let perdida = '';
+    const eligiendo = vertical && (e.fase === 'elegir' || e.fase === 'grupo');
     if (eligiendo) d.perdida = { x: 12, y: alto - 458 };
-    const perdida = `<div class="abs perdida" style="left:${d.perdida.x}px;top:${d.perdida.y}px;${tomada ? 'opacity:.45' : ''}">
-      ${carta(e.perdida, 'c:' + e.perdida)}<div class="rotulo">${tomada ? 'Perdida (tomada)' : 'Carta perdida'}</div></div>`;
+    const perdidas = e.perdidas.length ? e.perdidas : [];
+    if (perdidas.length || e.evento !== 'tumulos') {
+      const vacia = !perdidas.length;
+      perdida = `<div class="abs perdida ${vacia ? 'tomada' : ''}" style="left:${d.perdida.x}px;top:${d.perdida.y}px" ${e.tarea && e.tarea.destinos && e.tarea.destinos.includes(-1) ? 'data-drop="perdida"' : ''}>
+        <div class="pila">${vacia ? carta('dorso', null, 'fantasmal') : perdidas.map((c, i) => carta(c, 'c:' + c, '', `style="left:${i * 40}px"`)).join('')}</div>
+        <div class="rotulo">${vacia ? 'Perdida (tomada)' : (perdidas.length > 1 ? 'Cartas perdidas' : 'Carta perdida')}</div></div>`;
+    }
     const anillo = eligiendo ? '' : `<div class="abs anillo" style="left:${d.anillo.x}px;top:${d.anillo.y}px">
-      <img src="${ARTE.url(e.anillosAbiertos ? 'anillo_si' : 'anillo_no')}" alt="">
-      <div class="rotulo">${e.anillosAbiertos ? 'Se puede iniciar con Anillos' : 'No iniciar con Anillos'}</div></div>`;
+      <img src="${ARTE.url(e.anillosAbiertos ? 'anillo_si' : 'anillo_no')}" alt="" class="${e.anillosAbiertos ? 'roto' : ''}">
+      <div class="rotulo">${e.anillosAbiertos ? 'Anillos abiertos' : 'No iniciar con Anillos'}</div></div>`;
+    let revelado = '';
+    if (enJuego && (e.revelada || e.balrogs.length)) {
+      const cs = e.revelada ? [e.revelada] : e.balrogs;
+      revelado = `<div class="abs revelado" style="left:${d.extra.x}px;top:${d.extra.y}px">
+        <div class="pila">${cs.map((c, i) => carta(c, 'c:' + c, primeraVez('rev' + e.numBaza + c) ? 'aparece' : '', `style="left:${i * 22}px;animation-delay:${i * 90}ms"`)).join('')}</div>
+        <div class="rotulo">${e.revelada ? 'Bosque Viejo' : `Balrog: ${cs.reduce((s, c) => s + valor(c), 0)}`}</div></div>`;
+    }
 
     // Mi mano
     const mano = ordenar(e.manos[YO]);
     const filas = vertical && mano.length > 7
       ? [mano.slice(0, Math.ceil(mano.length / 2)), mano.slice(Math.ceil(mano.length / 2))] : [mano];
     const [anchoMano, anchoCarta, pasoMax] = vertical ? [608, 100, 106] : [920, 104, 108];
+    const reparto = J.reparto; J.reparto = false;
+    let k = 0;
     const manoHtml = filas.map((fila, f) => {
       const paso = Math.min(pasoMax, (anchoMano - anchoCarta) / Math.max(1, fila.length - 1));
       const inicio = (anchoMano - (anchoCarta + paso * (fila.length - 1))) / 2;
       const arriba = vertical ? (filas.length === 2 ? 12 + 146 * f : 158) : 6;
-      return fila.map((c, i) => carta(c, 'c:' + c,
-        `${validas && !validas.includes(c) ? 'no' : ''} ${J.sel === c ? 'sel' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''}`,
-        validas && validas.includes(c) ? 'carta:' + c : ''
-      ).replace('class="carta', `style="left:${inicio + paso * i}px;top:${J.sel === c ? arriba - 14 : arriba}px" class="carta`)).join('');
+      return fila.map((c, i) => {
+        const ok = validas && validas.includes(c);
+        const clases = `${validas && !ok ? 'no' : ''} ${ok ? 'arrastrable' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''} ${J.ocultas.includes(c) ? 'arrastrada' : ''} ${reparto ? 'repartida' : ''}`;
+        return carta(c, 'c:' + c, clases, `data-c="${c}" style="left:${inicio + paso * i}px;top:${arriba}px;z-index:${i + 1};animation-delay:${(k++) * 45}ms"`);
+      }).join('');
     }).join('');
 
     const miId = e.personajes[YO];
-    const miTurnoVisible = e.fase !== 'fin' && M.actor(e) === YO && !J.mostrarBaza;
-    const yo = eligiendo ? '' : `<div class="yo">
-      ${miId ? carta(imgPersonaje(miId, e.n), `p:${miId}:${e.n}`, '', '', M.estadoObjetivo(e, YO) === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') : carta('dorso', null)}
-      <div class="datos"><b style="color:#f1d98e">Tú${e.frodo === YO ? ' 💍' : ''}</b><br>${miId ? PERSONAJES[miId].nombre + '<br>' + progreso(YO) : 'Sin personaje'}
-      ${e.amenaza[YO] !== null ? carta('t' + e.amenaza[YO], 't:' + e.amenaza[YO], 'amenaza') : ''}</div></div>`;
+    const miEst = miId ? M.estadoObjetivo(e, YO) : 'abierto';
+    const yo = eligiendo ? '' : `<div class="yo ${miTurno ? 'turno' : ''}" data-panel="${YO}">
+      ${miId ? carta(imgPersonaje(miId, e.n), `p:${miId}:${e.n}`, `retrato ${miEst}`, '', miEst === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') : carta('dorso', null, 'retrato')}
+      <div class="datos"><b class="dorado">Tú${e.portador === YO && e.evento !== 'espejo' ? ' 💍' : ''}</b><br>${miId ? '<span class="pj">' + PERSONAJES[miId].nombre + '</span><br>' + progreso(YO) : 'Sin personaje'}</div>
+      <div class="ins">${insignias(YO)}</div>${extras(YO)}</div>`;
 
+    const evCarta = e.evento && EVENTOS[e.evento] ? carta('e_' + e.evento, 'i:e_' + e.evento, 'mini-ev') : '';
+    const ronda = (e.progreso.rondas || 0) + 1;
+    const fasesJuego = e.fase === 'jugar' || e.fase === 'fin' || e.fase === 'lider';
     vista.innerHTML = `
       <div class="barra">
-        <div class="nombre">Cap. ${cap.n}${vertical ? '' : ': ' + cap.titulo} · ${e.fase === 'jugar' || e.fase === 'fin' ? `Baza ${Math.min(e.totalBazas, e.numBaza + (J.mostrarBaza || e.fase === 'fin' ? 0 : 1))}/${e.totalBazas}` : 'Preparación'}${J.prueba ? ' · Prueba' : ''}</div>
-        <button class="sec hamburguesa" data-act="opciones" aria-label="Menú">☰</button>
+        <div class="nombre">Cap. ${cap.n}${vertical ? '' : ': ' + cap.titulo}${cap.larga || cap.grupos ? ` · R${ronda}` : ''} · ${fasesJuego ? `Baza ${Math.min(e.totalBazas, e.numBaza + (J.mostrarBaza || e.fase === 'fin' ? 0 : 1))}/${e.totalBazas}` : 'Preparación'}${J.prueba ? ' · Prueba' : ''}</div>
+        ${evCarta}
+        <button class="sec hamburguesa" data-act="opciones" aria-label="Menú"><span></span><span></span><span></span></button>
       </div>
       ${e.manos.map((_, p) => p === YO ? '' : panel(p, pos[p])).join('')}
-      ${perdida}${anillo}${mesa}${eleccion}
-      <div class="mensaje ${e.fase === 'elegir' ? 'eligiendo' : ''}">${mensaje ? `<span${miTurnoVisible ? ' style="border:2px solid #ffd45e"' : ''}>${mensaje}</span>` : ''}${botones}</div>
+      ${perdida}${anillo}${revelado}${mesa}${eleccion}
+      <div class="mensaje ${eligiendo ? 'eligiendo' : ''}">${mensaje ? `<span class="${miTurno ? 'tuyo' : ''}">${mensaje}</span>` : ''}${botones}</div>
       ${yo}<div class="mano">${manoHtml}</div>
-      <div class="marcador">Bazas jugadas: ${e.numBaza}/${e.totalBazas}<br>Tus bazas: ${e.bazas[YO]}</div>`;
+      ${vertical ? '' : `<div class="marcador">Bazas jugadas: ${e.numBaza}/${e.totalBazas || e.reparto}<br>Tus bazas: ${e.bazas[YO]}</div>`}`;
 
-    acciones = {
-      carta: c => {
-        if (J.sel === c && e.fase === 'jugar' && c !== 'R1') return responder({ t: 'jugar', c, ganar: false });
-        J.sel = c; pintar();
-      },
-      jugar: g => responder({ t: 'jugar', c: J.sel, ganar: g === '1' }),
-      dar: a => responder({ t: 'dar', a: +a, c: J.sel }),
-      devolver: () => responder({ t: 'devolver', c: J.sel }),
+    const acciones = {
       personaje: id => { if (J.sel === id) return responder({ t: 'elegir', id }); J.sel = id; pintar(); },
       confirmar: () => responder({ t: 'elegir', id: J.sel }),
-      boton: v => responder(v),
+      boton: v => responder(accionBoton(v)),
+      anillo: g => {
+        if (g === 'x') { J.pideAnillo = false; J.sel = null; J.ocultas = []; return pintar(); }
+        J.yaVolo = true;
+        responder({ t: 'jugar', c: 'R1', ganar: g === '1' });
+      },
+      recuperar: () => responder({ t: 'recuperar' }),
       opciones: () => opciones()
     };
+    if (J.pideAnillo) J.ocultas = ['R1'];
     if (modal.classList.contains('oculto')) manejadores = acciones;
     else manejadoresMesa = acciones;
   }
   let manejadoresMesa = null;
 
+  /* ---------- efectos de victoria y derrota ---------- */
+  let efectoActivo = null;
+  function limpiarEfectos() {
+    if (efectoActivo) { efectoActivo(); efectoActivo = null; }
+    efectos.innerHTML = '';
+    efectos.className = 'oculto';
+  }
+  function confeti(cantidad) {
+    limpiarEfectos();
+    efectos.className = 'confeti';
+    const lienzo = document.createElement('canvas');
+    lienzo.width = ancho; lienzo.height = alto;
+    efectos.appendChild(lienzo);
+    const g = lienzo.getContext('2d');
+    if (!g) return;
+    const colores = ['#ffd45e', '#f1d98e', '#8fe38a', '#7fe0ff', '#ffffff', '#e0a43a', '#c0e8a0'];
+    const ps = Array.from({ length: cantidad }, (_, i) => ({
+      x: ancho / 2 + (Math.random() - 0.5) * 120, y: alto * 0.55,
+      vx: (Math.random() - 0.5) * 22, vy: -12 - Math.random() * 16,
+      r: 5 + Math.random() * 7, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.4,
+      c: colores[i % colores.length], forma: i % 3
+    }));
+    let vivo = true, t0 = performance.now();
+    efectoActivo = () => { vivo = false; };
+    const paso = t => {
+      if (!vivo) return;
+      g.clearRect(0, 0, ancho, alto);
+      const dt = Math.min(2, (t - t0) / 16.7); t0 = t;
+      let quedan = 0;
+      for (const p of ps) {
+        p.vy += 0.42 * dt; p.vx *= 0.985; p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.va * dt;
+        if (p.y < alto + 20) quedan++;
+        g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.fillStyle = p.c;
+        if (p.forma === 0) g.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+        else if (p.forma === 1) { g.beginPath(); g.arc(0, 0, p.r / 1.6, 0, 7); g.fill(); }
+        else { g.beginPath(); g.moveTo(0, -p.r); g.lineTo(p.r * 0.6, p.r); g.lineTo(-p.r * 0.6, p.r); g.fill(); }
+        g.restore();
+      }
+      if (quedan) requestAnimationFrame(paso); else { efectos.innerHTML = ''; efectos.className = 'oculto'; }
+    };
+    requestAnimationFrame(paso);
+  }
+  function derrotaVisual() {
+    limpiarEfectos();
+    efectos.className = 'derrota';
+    const llamas = Array.from({ length: vertical ? 14 : 22 }, (_, i) =>
+      `<i style="left:${(i + 0.5) * (100 / (vertical ? 14 : 22))}%;animation-delay:${(i * 137) % 900}ms;animation-duration:${900 + (i * 211) % 700}ms;height:${90 + (i * 53) % 110}px"></i>`).join('');
+    efectos.innerHTML = `<div class="rojo"></div>
+      <svg class="ojo" viewBox="0 0 400 220" aria-hidden="true">
+        <defs>
+          <radialGradient id="iris" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="#fff3b0"/><stop offset=".35" stop-color="#ffb21e"/><stop offset=".7" stop-color="#e2410f"/><stop offset="1" stop-color="#5a0a00"/></radialGradient>
+          <filter id="brillo"><feGaussianBlur stdDeviation="6"/></filter>
+        </defs>
+        <path d="M10 110 Q200 -40 390 110 Q200 260 10 110Z" fill="#ff5a12" opacity=".55" filter="url(#brillo)"/>
+        <path d="M30 110 Q200 0 370 110 Q200 220 30 110Z" fill="url(#iris)"/>
+        <ellipse class="pupila" cx="200" cy="110" rx="11" ry="78" fill="#0b0200"/>
+      </svg>
+      <div class="llamas">${llamas}</div>`;
+  }
+
   /* ---------- ventanas ---------- */
   function abrirModal(html) { ocultarZoom(); modal.innerHTML = html; modal.classList.remove('oculto'); }
   function cerrarModal() { modal.classList.add('oculto'); modal.innerHTML = ''; }
 
-  /* Ventana superpuesta que, al cerrarse, restituye los controles anteriores. */
   function ventana(html, alCerrar) {
     const previos = manejadores;
     manejadoresMesa = null;
@@ -618,11 +1176,13 @@
 
   function opciones() {
     const m = ventana(`<div class="caja opciones-juego">
+      <h2>Menú</h2>
       <button data-act="cerrar">Volver al juego</button>
+      <button class="sec" data-act="capitulo">Reglas del capítulo</button>
       <button class="sec" data-act="prueba">Modo prueba: ${J.prueba ? 'sí' : 'no'}</button>
       <button class="sec" data-act="velocidad">Ritmo: ${ajustes.velocidad}</button>
       <button class="sec" data-act="registro">Registro</button>
-      <button class="sec" data-act="reglas">Reglas</button>
+      <button class="sec" data-act="reglas">Reglas generales</button>
       ${document.documentElement.requestFullscreen ? '<button class="sec" data-act="pantalla">Pantalla completa</button>' : ''}
       <button class="sec" data-act="menu">Salir al menú</button>
     </div>`);
@@ -632,6 +1192,7 @@
       const v = Object.keys(VELOCIDADES);
       ajustes.velocidad = v[(v.indexOf(ajustes.velocidad) + 1) % v.length]; guardarAjustes(); opciones();
     });
+    m.capitulo = luego(reglasCapitulo);
     m.registro = luego(() => registro());
     m.reglas = luego(reglas);
     m.pantalla = luego(() => {
@@ -642,25 +1203,49 @@
   }
 
   function confirmarSalida() {
-    const m = ventana(`<div class="caja"><h2>¿Salir al menú?</h2><div>La ronda en curso se perderá.</div>
+    const m = ventana(`<div class="caja"><h2>¿Salir al menú?</h2><div>La ronda en curso se perderá${CAPITULOS[J.e.capitulo - 1].larga ? ' (los personajes ya completados se conservan)' : ''}.</div>
       <div class="fila"><button data-act="salir">Salir</button><button class="sec" data-act="cerrar">Seguir jugando</button></div></div>`);
     m.salir = menu;
   }
 
   function registro(alCerrar) {
-    const filas = J.registro.map(r => `<li>${r.texto}${J.prueba && r.secreto ? `<span style="color:#7fe0ff">${r.secreto}</span>` : ''}</li>`).reverse().join('');
-    ventana(`<div class="caja"><h2>Registro (lo más reciente arriba)</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px"><ul>${filas}</ul></div>
+    const filas = J.registro.map(r => `<li>${r.texto}${J.prueba && r.secreto ? `<span class="secreto">${r.secreto}</span>` : ''}</li>`).reverse().join('');
+    ventana(`<div class="caja"><h2>Registro</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px"><ul>${filas}</ul></div>
       <div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`, alCerrar);
+  }
+
+  function reglasCapitulo() {
+    const e = J.e, cap = CAPITULOS[e.capitulo - 1];
+    const { pool } = M.config(e);
+    const evs = [];
+    if (e.evento && EVENTOS[e.evento]) evs.push(EVENTOS[e.evento]);
+    const pjs = pool.map(id => {
+      const P = PERSONAJES[id];
+      const extra = [];
+      if (cap.jinetes[id]) extra.push(`<i>${JINETES[cap.jinetes[id]].nombre}:</i> ${JINETES[cap.jinetes[id]].regla}`);
+      if (cap.regalos[id]) extra.push(`<i>${REGALOS[cap.regalos[id]].nombre}:</i> ${REGALOS[cap.regalos[id]].regla}`);
+      return `<li><b>${P.nombre}</b>${M.config(e).oblig.includes(id) ? ' ★' : ''}: ${P.objetivo(e.n)} <span class="tenue">Preparación: ${P.preparacion}</span>${extra.length ? '<br>' + extra.join('<br>') : ''}</li>`;
+    }).join('');
+    ventana(`<div class="caja"><h2>Capítulo ${cap.n}: ${cap.titulo}</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px">
+      <p><b>Duración:</b> ${duracion(cap)}. <b>Amenaza:</b> ${textoAmenaza(cap)}.</p>
+      ${evs.map(x => `<h3>${x.nombre}</h3><p>${x.regla}</p>`).join('')}
+      ${cap.larga ? '<p>Capítulo largo: los personajes que cumplan quedan completados. Se juegan rondas hasta completarlos a todos; si alguien falla, se repite la ronda conservando lo completado.</p>' : ''}
+      <h3>Personajes</h3><ul>${pjs}</ul></div>
+      <div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
   }
 
   function reglas() {
     ventana(`<div class="caja"><h2>Reglas</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px">
       <h3>Objetivo</h3><p>Juego cooperativo: ganan si <b>todos</b> cumplen el objetivo de su personaje al terminar la ronda.</p>
-      <h3>Cartas</h3><ul><li>Colinas, Montañas, Bosques y Sombras: 1 a 8. Anillos: 1 a 5.</li><li>Una carta queda boca arriba como «carta perdida».</li></ul>
-      <h3>Preparación</h3><ul><li>Quien recibe el Anillo Único es Frodo.</li><li>Desde su izquierda, cada jugador elige personaje. Los marcados con ★ deben quedar elegidos.</li><li>Intercambio: pasas 1 carta boca abajo; quien la recibe devuelve 1 (puede ser la misma). El Anillo Único no se intercambia.</li></ul>
-      <h3>Bazas</h3><ul><li>Se debe seguir el palo inicial si es posible; si no, se juega cualquier carta.</li><li>Gana la carta más alta del palo inicial.</li><li>No se puede iniciar con Anillos hasta que alguien haya jugado uno (salvo que solo tengas Anillos).</li><li>El Anillo Único (1 de Anillos) puede ganar cualquier baza si quien lo juega lo decide; si no, vale 1. Debe respetar la regla de seguir el palo.</li></ul>
+      <h3>Cartas</h3><ul><li>Colinas, Montañas, Bosques y Sombras: 1 a 8. Anillos: 1 a 5. Algunos capítulos agregan Ríos.</li><li>Normalmente una carta queda boca arriba como «carta perdida».</li></ul>
+      <h3>Preparación</h3><ul><li>Quien recibe el Anillo Único es Frodo (si Frodo está en el capítulo). Si no, elige primero.</li><li>Luego, hacia la izquierda, cada uno elige personaje. Los marcados con ★ deben quedar elegidos.</li><li>Cada personaje hace su preparación: intercambios, Amenazas, etc. Frodo no puede pasar el Anillo Único.</li></ul>
+      <h3>Bazas</h3><ul><li>Se debe seguir el palo inicial si es posible; si no, se juega cualquier carta.</li><li>Gana la carta más alta del palo inicial.</li><li>No se puede iniciar con Anillos hasta que alguien haya jugado uno (salvo que solo tengas Anillos).</li><li>El Anillo Único puede ganar cualquier baza si quien lo juega lo decide; si no, vale 1.</li></ul>
       <h3>Comunicación</h3><p>No se puede hablar de las cartas en la mano.</p>
-      <h3>Controles</h3><ul><li>PC: pasa el cursor sobre una carta para ampliarla; un clic la selecciona y otro la juega.</li><li>Celular: desliza el dedo sobre las cartas para ampliarlas; toca para seleccionar y vuelve a tocar para jugar.</li></ul>
+      <h3>Controles</h3><ul>
+        <li><b>Jugar una carta:</b> arrástrala desde tu mano hasta la mesa (zona central).</li>
+        <li><b>Dar o devolver una carta:</b> arrástrala hasta el jugador que debe recibirla (su panel se ilumina).</li>
+        <li>PC: pasa el cursor sobre una carta para ampliarla. Celular: desliza el dedo de lado sobre las cartas para ampliarlas; para arrastrar, sube la carta con el dedo.</li>
+        <li>Los personajes se eligen tocando su carta.</li></ul>
     </div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
   }
 
