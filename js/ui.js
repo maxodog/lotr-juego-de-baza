@@ -21,13 +21,21 @@
   let manejadores = {};  // acciones de los botones y cartas visibles
   let audio = null;
 
-  /* ---------- escala ---------- */
-  let escala = 1;
+  /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
+  let escala = 1, vertical = false, ancho = 1280, alto = 620;
+  let redibujar = () => {}; // vuelve a dibujar la pantalla actual al girar o cambiar de tamaño
   function ajustarEscala() {
-    escala = Math.min(window.innerWidth / 1280, window.innerHeight / 620);
+    const w = window.innerWidth, h = window.innerHeight;
+    vertical = h > w;
+    ancho = vertical ? 620 : 1280;
+    alto = vertical ? Math.round(Math.min(1380, Math.max(1140, 620 * h / w))) : 620;
+    escala = Math.min(w / ancho, h / alto);
+    escena.classList.toggle('vertical', vertical);
+    escena.style.width = ancho + 'px';
+    escena.style.height = alto + 'px';
     escena.style.transform = `translate(-50%, -50%) scale(${escala})`;
   }
-  window.addEventListener('resize', ajustarEscala);
+  window.addEventListener('resize', () => { ajustarEscala(); ocultarZoom(); redibujar(); });
   ajustarEscala();
 
   /* ---------- textos ---------- */
@@ -44,58 +52,55 @@
   const caja = (l, t, w, h, tam, html) =>
     `<div class="tr" style="left:${l}%;top:${t}%;width:${w}%;height:${h}%;font-size:${tam}px">${html}</div>`;
 
-  /* Devuelve la carta ampliada, con el cuadro en español sobre el texto en inglés. */
-  function ampliada(clave, alto) {
+  /* Carta ampliada. Solo se traduce el texto inferior de los personajes (y el resumen del relato, a pedido). */
+  function ampliada(clave, altoCarta) {
     const [tipo, id, n] = clave.split(':');
-    const k = alto / 600;
-    let img, ancho = alto * 5 / 7, capas = '';
+    const k = altoCarta / 600;
+    let img, w = altoCarta * 5 / 7, h = altoCarta, capas = '';
     if (tipo === 'c') {
       img = id;
-      if (id === 'R1') capas = caja(16, 83.5, 68, 12, 18 * k, 'Puedes elegir ganar esta baza.');
-      else capas = caja(18, 85.5, 64, 8.5, 26 * k, `<b>${PALOS[id[0]].nombre}</b>`);
     } else if (tipo === 'p') {
       const P = PERSONAJES[id], jug = +n || 4;
       img = imgPersonaje(id, jug);
-      const largo = P.nombre.length > 8;
-      capas = caja(largo ? 44 : 54, 4.5, largo ? 53 : 43, 10.5, 22 * k, `<b>${P.nombre}</b>`) +
-        caja(61, 16, 36, 11, 17 * k, P.titulo) +
-        caja(4, 69, 92, 28, 21 * k, `<div>✦ ${P.objetivo(jug)}${id === 'frodo' ? ` <small>(${jug} jugadores)</small>` : ''}</div><div style="margin-top:${8 * k}px">🔨 ${P.preparacion}</div>`);
+      capas = caja(4, 71, 92, 26.5, 19 * k, `<div>✦ ${P.objetivo(jug)}${id === 'frodo' ? ` <small>(${jug} jugadores)</small>` : ''}</div><div style="margin-top:${7 * k}px">🔨 ${P.preparacion}</div>`);
     } else if (tipo === 't') {
       img = 't' + id;
-      capas = caja(3, 85, 60, 9.5, 25 * k, '<b>Jinete Negro</b>');
     } else if (tipo === 'libro') {
-      const cap = CAPITULOS[+id - 1];
       img = 'libro' + id;
-      ancho = Math.min(860, alto * 7 / 5 * 0.95); alto = ancho * 5 / 7;
-      const m = ancho / 860;
-      const lista = cap.personajes.map(p => PERSONAJES[p].nombre + (cap.obligatorios.includes(p) ? '*' : '')).join(', ');
-      capas = caja(9.5, 10, 39, 73, 22 * m, `<b>Capítulo ${cap.n}:</b><b style="font-size:${26 * m}px">${cap.titulo}</b><div style="margin-top:${12 * m}px"><b>Personajes:</b><br>${lista}</div>${cap.amenaza ? `<div style="margin-top:${10 * m}px"><b>Amenaza:</b><br>Jinetes Negros (1–4)</div>` : ''}`) +
-        caja(51.5, 10, 38.5, 73, 22 * m, `<b>Victoria:</b>Corta: cumplir los objetivos de todos los personajes elegidos.<div style="margin-top:${14 * m}px;font-size:${17 * m}px">* Debe ser elegido.</div>`);
+      w = Math.min(vertical ? 596 : 860, altoCarta * 7 / 5 * 0.95); h = w * 5 / 7;
     } else if (tipo === 'relato') {
       const cap = CAPITULOS[+id - 1];
       img = 'relato' + id;
       capas = caja(10, 5.5, 80, 13, 30 * k, `<b>Capítulo ${cap.n}</b>`) +
         caja(9, 21, 82, 56, 26 * k, `${cap.resumen}<div style="margin-top:${14 * k}px;font-size:${15 * k}px;opacity:.7">Resumen del relato</div>`);
     }
-    return { ancho, alto, html: `<img class="base" src="${ARTE.url(img)}" alt="">${ARTE.tiene(img) ? capas : ''}` };
+    return { ancho: w, alto: h, html: `<img class="base" src="${ARTE.url(img)}" alt="">${ARTE.tiene(img) ? capas : ''}` };
   }
 
   let zoomClave = null;
-  function mostrarZoom(el, x) {
+  function mostrarZoom(el, x, y) {
     const clave = el && el.dataset.z;
     if (!clave) return ocultarZoom();
     const r = escena.getBoundingClientRect();
-    const izquierda = (x - r.left) / escala > 640; // se muestra al lado contrario del puntero
+    const altoZoom = vertical ? Math.min(760, Math.round(alto * 0.62)) : 600;
     if (clave !== zoomClave) {
       zoomClave = clave;
-      const a = ampliada(clave, 600);
+      const a = ampliada(clave, altoZoom);
       zoom.innerHTML = a.html;
       zoom.style.width = a.ancho + 'px';
       zoom.style.height = a.alto + 'px';
-      zoom.style.top = (620 - a.alto) / 2 + 'px';
     }
-    zoom.style.left = izquierda ? '14px' : 'auto';
-    zoom.style.right = izquierda ? 'auto' : '14px';
+    const h = parseFloat(zoom.style.height), w = parseFloat(zoom.style.width);
+    if (vertical) { // se muestra en la mitad contraria al dedo
+      zoom.style.left = (ancho - w) / 2 + 'px';
+      zoom.style.right = 'auto';
+      zoom.style.top = ((y - r.top) / escala > alto / 2 ? 12 : alto - h - 12) + 'px';
+    } else { // se muestra al lado contrario del puntero
+      const izquierda = (x - r.left) / escala > 640;
+      zoom.style.top = (620 - h) / 2 + 'px';
+      zoom.style.left = izquierda ? '14px' : 'auto';
+      zoom.style.right = izquierda ? 'auto' : '14px';
+    }
     zoom.classList.remove('oculto');
   }
   function ocultarZoom() { zoomClave = null; zoom.classList.add('oculto'); }
@@ -108,14 +113,14 @@
     if (e.pointerType === 'mouse') return;
     ignorarClickHasta = 0;
     toque = { x: e.clientX, y: e.clientY, t: Date.now(), movido: false };
-    toque.reloj = setTimeout(() => { if (toque) mostrarZoom(zoomEn(toque.cx ?? toque.x, toque.cy ?? toque.y), toque.cx ?? toque.x); }, 180);
+    toque.reloj = setTimeout(() => { if (toque) mostrarZoom(zoomEn(toque.cx ?? toque.x, toque.cy ?? toque.y), toque.cx ?? toque.x, toque.cy ?? toque.y); }, 180);
   });
   escena.addEventListener('pointermove', e => {
-    if (e.pointerType === 'mouse') { mostrarZoom(e.target.closest('[data-z]'), e.clientX); return; }
+    if (e.pointerType === 'mouse') { mostrarZoom(e.target.closest('[data-z]'), e.clientX, e.clientY); return; }
     if (!toque) return;
     toque.cx = e.clientX; toque.cy = e.clientY;
     if (Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 12) toque.movido = true;
-    if (toque.movido) mostrarZoom(zoomEn(e.clientX, e.clientY), e.clientX);
+    if (toque.movido) mostrarZoom(zoomEn(e.clientX, e.clientY), e.clientX, e.clientY);
   });
   function finToque(e) {
     if (e.pointerType === 'mouse' || !toque) return;
@@ -142,6 +147,7 @@
     if (J) J.activa = false;
     J = null;
     detenerVoz(); cerrarModal(); ocultarZoom();
+    redibujar = () => { if (modal.classList.contains('oculto')) menu(); };
     manejadores = {
       cap: n => { ajustes.capitulo = +n; guardarAjustes(); menu(); },
       jug: n => { ajustes.jugadores = +n; guardarAjustes(); menu(); },
@@ -153,7 +159,7 @@
       quitar: async () => { await ARTE.quitar(); fondo(); menu(); }
     };
     vista.innerHTML = `
-      <div class="titulo">La Comunidad del Anillo<small>Juego de bazas cooperativo · Beta local</small></div>
+      <div class="titulo">La Comunidad del Anillo<small>Juego de bazas cooperativo · Beta</small></div>
       <div class="capitulos">${CAPITULOS.map(c => `
         <div class="cap ${c.n === ajustes.capitulo ? 'sel' : ''}">
           <img class="zoomable" data-z="libro:${c.n}" data-act="cap:${c.n}" src="${ARTE.url('libro' + c.n)}" alt="">
@@ -168,7 +174,7 @@
         <div class="fila">Ritmo de los bots: ${Object.keys(VELOCIDADES).map(v => `<button class="${ajustes.velocidad === v ? 'activo' : 'sec'}" data-act="vel:${v}">${v}</button>`).join('')}</div>
         <div data-act="fin" style="cursor:pointer"><input type="checkbox" ${ajustes.finAnticipado ? 'checked' : ''} style="pointer-events:none">Terminar la ronda apenas la victoria o la derrota sea segura</div>
         <div class="fila">
-          <button data-act="comenzar" style="font-size:22px;padding:9px 36px">Comenzar capítulo</button>
+          <button data-act="comenzar" class="grande">Comenzar capítulo</button>
           <button class="sec" data-act="reglas">Reglas</button>
           ${ARTE.conPaquete() ? '<button class="sec" data-act="quitar">Quitar mis cartas</button>'
             : (ARTE.enCarpeta() ? '' : '<button class="sec" data-act="cargar">Cargar mis cartas</button>')}
@@ -210,43 +216,66 @@
       resolver: null
     };
     anotar(`Capítulo ${e.capitulo}. Carta perdida: ${nombreCarta(e.perdida)}. ${nombre(e.frodo)} ${e.frodo === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
-    relato(() => { pintar(); bucle(J); });
+    relato(() => { redibujar = pintar; pintar(); bucle(J); });
   }
 
   function relato(seguir) {
     const cap = CAPITULOS[J.e.capitulo - 1];
+    const P = J;
     vista.innerHTML = '';
-    const a = ampliada('relato:' + cap.n, 540);
-    const crudo = `<img class="base" src="${ARTE.url('relato' + cap.n)}" alt="" style="width:100%;height:100%">`;
-    let traducido = true;
-    const dibujar = () => abrirModal(`
+    let traducido = false;
+    const dibujar = () => {
+      const a = ampliada('relato:' + cap.n, vertical ? Math.min(680, alto - 440) : 540);
+      const original = `<img class="base" src="${ARTE.url('relato' + cap.n)}" alt="">`;
+      const hayCarta = ARTE.tiene('relato' + cap.n);
+      abrirModal(`
       <div class="relato">
-        <div class="ampliada" data-act="alternar" style="width:${a.ancho}px;height:${a.alto}px;cursor:pointer">${traducido ? a.html.replace('class="base"', 'class="base" style="width:100%;height:100%"') : crudo}</div>
+        <div class="ampliada" data-act="alternar" style="width:${a.ancho}px;height:${a.alto}px;cursor:pointer">${traducido || !hayCarta ? a.html : original}</div>
         <div class="lado">
           <h2 style="color:#f1d98e">${cap.titulo}</h2>
-          ${ARTE.tiene('relato' + cap.n) ? '<div>Toca la carta para alternar entre el original y el resumen en español.</div>' : ''}
-          ${ARTE.voz(cap.voz) ? `<div class="fila"><button class="sec" data-act="voz">↻ Repetir narración</button><button class="sec" data-act="silencio">${ajustes.voz ? '🔇 Silenciar' : '🔊 Activar voz'}</button></div>` : ''}
-          <button data-act="seguir" style="font-size:22px;padding:9px 36px">Continuar</button>
+          ${hayCarta ? '<div>Toca la carta para ver el resumen en español.</div>' : ''}
+          <div class="aviso">${avisoVoz(cap)}</div>
+          ${ARTE.voz(cap.voz) ? `<div class="fila"><button class="sec" data-act="voz">▶ Escuchar narración</button><button class="sec" data-act="silencio">${ajustes.voz ? '🔇 Silenciar' : '🔊 Activar voz'}</button></div>` : ''}
+          <button data-act="seguir" class="grande">Continuar</button>
         </div>
       </div>`);
+    };
     manejadores = {
       alternar: () => { traducido = !traducido; dibujar(); },
       voz: () => { ajustes.voz = true; guardarAjustes(); narrar(cap); dibujar(); },
       silencio: () => { ajustes.voz = !ajustes.voz; guardarAjustes(); ajustes.voz ? narrar(cap) : detenerVoz(); dibujar(); },
-      seguir: () => { detenerVoz(); cerrarModal(); seguir(); }
+      seguir: () => { detenerVoz(); P.enRelato = false; cerrarModal(); seguir(); }
     };
-    dibujar();
+    P.enRelato = true;
+    redibujar = () => { if (P.enRelato) dibujar(); };
+    estadoVoz = '';
+    avisar = () => { const el = modal.querySelector('.aviso'); if (el && P.enRelato) el.textContent = avisoVoz(cap); };
     if (ajustes.voz) narrar(cap);
+    dibujar();
   }
 
+  /* Narración: un solo elemento de audio y aviso visible si algo falla. */
+  let estadoVoz = '', avisar = () => {};
+  function avisoVoz(cap) {
+    if (!cap.voz) return 'Este capítulo aún no tiene narración.';
+    if (!ARTE.voz(cap.voz)) return 'Sin narración: carga mis-cartas.json en el menú.';
+    return estadoVoz;
+  }
   function narrar(cap) {
     detenerVoz();
     const ruta = ARTE.voz(cap.voz);
     if (!ruta) return;
-    audio = new Audio(ruta);
-    audio.play().catch(() => { /* el navegador bloqueó la reproducción automática */ });
+    const a = new Audio();
+    audio = a;
+    const estado = t => { if (audio === a) { estadoVoz = t; avisar(); } };
+    a.preload = 'auto';
+    a.onplaying = () => estado('🔊 Reproduciendo narración. Si no la oyes, revisa el volumen multimedia y el modo silencio.');
+    a.onended = () => estado('');
+    a.onerror = () => estado(`No se pudo abrir el audio (error ${a.error ? a.error.code : '?'}).`);
+    a.src = ruta;
+    a.play().catch(err => estado(err.name === 'NotAllowedError' ? 'El navegador bloqueó el audio: toca «Escuchar narración».' : `No se pudo reproducir el audio (${err.name}).`));
   }
-  function detenerVoz() { if (audio) { audio.pause(); audio = null; } }
+  function detenerVoz() { if (audio) { audio.pause(); audio = null; } estadoVoz = ''; }
 
   const espera = ms => new Promise(r => setTimeout(r, ms));
 
@@ -357,13 +386,13 @@
       const estado = M.estadoObjetivo(e, p);
       const marca = estado === 'hecho' ? '<span class="estado hecho">✔ Cumplido</span>'
         : estado === 'fallo' ? '<span class="estado fallo">✘ No cumplido</span>' : '<span class="estado">… Pendiente</span>';
-      return `<tr><td style="padding:3px 12px">${nombre(p)}</td><td style="padding:3px 12px"><b>${PERSONAJES[id].nombre}</b></td><td style="padding:3px 12px;max-width:380px">${objetivoTexto(p)}</td><td style="padding:3px 12px;white-space:nowrap">${marca}</td></tr>`;
+      return `<tr><td>${nombre(p)}</td><td><b>${PERSONAJES[id].nombre}</b></td><td class="obj">${objetivoTexto(p)}</td><td class="marca">${marca}</td></tr>`;
     }).join('');
     const siguiente = r.victoria && e.capitulo < CAPITULOS.length;
     abrirModal(`<div class="caja">
       <h2>${r.victoria ? 'Victoria' : 'Derrota'} · Capítulo ${cap.n}</h2>
       ${r.anticipado ? '<div style="text-align:center">Ronda terminada anticipadamente: el resultado ya era seguro.</div>' : ''}
-      <table style="font-size:15px">${filas}</table>
+      <table class="resultado">${filas}</table>
       <div class="fila">
         ${siguiente ? '<button data-act="siguiente">Siguiente capítulo</button>' : ''}
         <button data-act="repetir">${r.victoria ? 'Repetir capítulo' : 'Reintentar'}</button>
@@ -402,38 +431,53 @@
 
   const ordenar = mano => mano.slice().sort((a, b) => 'HMFSR'.indexOf(a[0]) - 'HMFSR'.indexOf(b[0]) || M.valor(a) - M.valor(b));
 
+  /* Posiciones de las bazas jugadas y de los paneles de los otros jugadores. */
   function disposicion(n) {
-    const abajo = { x: 594, y: 290 };
-    if (n === 3) return [{ jugada: abajo },
-      { jugada: { x: 430, y: 200 }, panel: 'left:8px;top:150px;width:200px' },
-      { jugada: { x: 758, y: 200 }, panel: 'right:8px;top:150px;width:200px' }];
-    return [{ jugada: abajo },
-      { jugada: { x: 464, y: 224 }, panel: 'left:8px;top:150px;width:200px' },
-      { jugada: { x: 594, y: 156 }, panel: 'left:520px;top:44px;width:240px;height:108px', compacto: true },
-      { jugada: { x: 724, y: 224 }, panel: 'right:8px;top:150px;width:200px' }];
+    if (!vertical) {
+      const abajo = { x: 594, y: 290 };
+      if (n === 3) return { w: 92, h: 129, pos: [{ jugada: abajo },
+        { jugada: { x: 430, y: 200 }, panel: 'left:8px;top:150px;width:200px' },
+        { jugada: { x: 758, y: 200 }, panel: 'right:8px;top:150px;width:200px' }],
+        perdida: { x: 236, y: 168 }, anillo: { x: 954, y: 180 } };
+      return { w: 92, h: 129, pos: [{ jugada: abajo },
+        { jugada: { x: 464, y: 224 }, panel: 'left:8px;top:150px;width:200px' },
+        { jugada: { x: 594, y: 156 }, panel: 'left:520px;top:64px;width:240px;height:88px', compacto: true },
+        { jugada: { x: 724, y: 224 }, panel: 'right:8px;top:150px;width:200px' }],
+        perdida: { x: 236, y: 168 }, anillo: { x: 954, y: 180 } };
+    }
+    const arriba = 356, abajo = alto - 566;          // zona central disponible
+    const h = Math.min(160, Math.floor((abajo - arriba) / 2)), w = Math.round(h * 5 / 7);
+    const cx = 310 - w / 2, medio = Math.round((arriba + abajo - h) / 2), sep = w + 28;
+    const yo = { jugada: { x: cx, y: abajo - h } };
+    const pos = n === 3
+      ? [yo, { jugada: { x: cx - sep, y: medio - 20 }, panel: 'left:8px;top:90px;width:297px' },
+             { jugada: { x: cx + sep, y: medio - 20 }, panel: 'right:8px;top:90px;width:297px' }]
+      : [yo, { jugada: { x: cx - sep, y: medio }, panel: 'left:6px;top:90px;width:198px' },
+             { jugada: { x: cx, y: arriba }, panel: 'left:211px;top:90px;width:198px' },
+             { jugada: { x: cx + sep, y: medio }, panel: 'right:6px;top:90px;width:198px' }];
+    return { w, h, pos, perdida: { x: 12, y: medio - 10 }, anillo: { x: 512, y: medio } };
   }
 
   function panel(p, d) {
     const e = J.e, id = e.personajes[p];
     const turno = e.fase !== 'fin' && M.actor(e) === p && !J.mostrarBaza;
-    const cartaP = id ? carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, '', '',
-      M.estadoObjetivo(e, p, !J.prueba) === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="" style="width:30px;height:30px">` : '')
-      : carta('dorso', null);
-    const mano = J.prueba ? ordenar(e.manos[p]).map(c => carta(c, 'c:' + c)).join('') : e.manos[p].map(() => carta('dorso', null)).join('');
-    const am = e.amenaza[p] !== null ? `<div class="amenaza">${carta('t' + e.amenaza[p], 't:' + e.amenaza[p]).replace('class="carta', 'style="width:44px;height:62px" class="carta')}</div>` : '';
-    const estiloCarta = d.compacto ? 'width:66px;height:92px' : '';
-    const info = `<div class="info"><b>${J.nombres[p]}${p === e.frodo ? ' 💍' : ''} · ${e.manos[p].length} 🂠</b>${personaje(p)}<br>${progreso(p)}</div>`;
-    if (d.compacto) return `<div class="panel ${turno ? 'turno' : ''}" style="${d.panel}${J.prueba ? ';width:480px;left:400px' : ''}">
-      ${cartaP.replace('class="carta', `style="${estiloCarta}" class="carta`)}${info}${am}
-      ${J.prueba ? `<div class="mini abierta" style="flex-wrap:nowrap;align-self:center;padding-right:18px">${mano}</div>` : ''}</div>`;
-    return `<div class="panel ${turno ? 'turno' : ''}" style="${d.panel};flex-direction:column;gap:4px">
-      <div style="display:flex;gap:8px">${cartaP}${info}</div>
-      <div style="display:flex;gap:8px;align-items:flex-end">${am}<div class="mini ${J.prueba ? 'abierta' : ''}" style="flex-wrap:wrap;width:${am ? 128 : 180}px;padding-right:16px">${mano}</div></div></div>`;
+    const cartaP = id ? carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, 'retrato', '',
+      M.estadoObjetivo(e, p, !J.prueba) === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '')
+      : carta('dorso', null, 'retrato');
+    const mano = J.prueba ? `<div class="mini abierta">${ordenar(e.manos[p]).map(c => carta(c, 'c:' + c)).join('')}</div>` : '';
+    const am = e.amenaza[p] !== null ? carta('t' + e.amenaza[p], 't:' + e.amenaza[p], 'amenaza') : '';
+    const titulo = `<b>${J.nombres[p]}${p === e.frodo ? ' 💍' : ''} · ${e.manos[p].length} 🂠</b>`;
+    const detalle = `${personaje(p)}<br>${progreso(p)}`;
+    const clase = `panel ${turno ? 'turno' : ''} ${J.prueba ? 'prueba' : ''}`;
+    if (vertical) return `<div class="${clase}" style="${d.panel}">
+      <div class="info">${titulo}</div><div class="cartas">${cartaP}${am}</div><div class="info">${detalle}</div>${mano}</div>`;
+    return `<div class="${clase} ${d.compacto ? 'compacto' : ''}" style="${d.panel}${d.compacto && J.prueba ? ';width:480px;left:400px' : ''}">
+      <div style="display:flex;gap:8px">${cartaP}<div class="info">${titulo}${detalle}</div>${am}</div>${mano}</div>`;
   }
 
   function pintar() {
     if (!J) return;
-    const e = J.e, cap = CAPITULOS[e.capitulo - 1], pos = disposicion(e.n);
+    const e = J.e, cap = CAPITULOS[e.capitulo - 1], d = disposicion(e.n), pos = d.pos;
     const miTurno = !!J.resolver && J.humanos.includes(M.actor(e)) && !J.botones.some(b => b[1] === 'ok');
     let mensaje = J.mensaje, botones = J.botones.map(([t, v]) => `<button data-act="boton:${v}">${t}</button>`).join('');
     let acciones = {};
@@ -461,10 +505,18 @@
     let eleccion = '';
     if (e.fase === 'elegir') {
       const elegibles = M.personajesElegibles(e);
-      eleccion = '<div class="eleccion">' + cap.personajes.filter(id => !e.personajes.includes(id)).map(id => {
+      const libres = cap.personajes.filter(id => !e.personajes.includes(id));
+      let medida = '';
+      if (vertical) {
+        const filas = Math.ceil(libres.length / 3);
+        const h = Math.min(250, Math.floor((alto - 436 - 358 - 14 * (filas - 1)) / filas));
+        medida = `width:${Math.round(h * 5 / 7)}px;height:${h}px`;
+      }
+      eleccion = '<div class="eleccion">' + libres.map(id => {
         const ok = elegibles.includes(id);
         const estrella = cap.obligatorios.includes(id) ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '';
-        return carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `${ok ? '' : 'no'} ${J.sel === id ? 'sel' : ''}`, miTurno && ok ? 'personaje:' + id : '', estrella);
+        return carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `${ok ? '' : 'no'} ${J.sel === id ? 'sel' : ''}`, miTurno && ok ? 'personaje:' + id : '', estrella)
+          .replace('class="carta', `style="${medida}" class="carta`);
       }).join('') + '</div>';
       if (miTurno) {
         mensaje = J.sel ? '' : 'Elige tu personaje (★ = alguien debe elegirlo).';
@@ -479,49 +531,51 @@
       for (let p = 0; p < e.n; p++) {
         const { x, y } = pos[p].jugada;
         const j = jugadas.find(k => k.p === p);
-        if (!j) { mesa += `<div class="hueco" style="left:${x}px;top:${y}px"></div>`; continue; }
+        if (!j) { mesa += `<div class="hueco" style="left:${x}px;top:${y}px;width:${d.w}px;height:${d.h}px"></div>`; continue; }
         const gana = J.mostrarBaza && J.mostrarBaza.ganador === p;
-        mesa += `<div class="jugada ${gana ? 'gana' : ''}" style="left:${x}px;top:${y}px">${carta(j.c, 'c:' + j.c)}${j.c === 'R1' && j.ganar ? '<div class="etiqueta">GANA</div>' : ''}</div>`;
+        mesa += `<div class="jugada ${gana ? 'gana' : ''}" style="left:${x}px;top:${y}px;width:${d.w}px;height:${d.h}px">${carta(j.c, 'c:' + j.c)}${j.c === 'R1' && j.ganar ? '<div class="etiqueta">GANA</div>' : ''}</div>`;
       }
     }
 
     const tomada = e.perdidaEn !== null;
-    const perdida = `<div class="abs" style="left:236px;top:168px;width:90px;${tomada ? 'opacity:.45' : ''}">
-      ${carta(e.perdida, 'c:' + e.perdida).replace('class="carta', 'style="width:90px;height:126px" class="carta')}
-      <div class="rotulo">${tomada ? 'Perdida (tomada)' : 'Carta perdida'}</div></div>`;
-    const anillo = `<div class="abs" style="left:954px;top:180px;width:96px;text-align:center">
-      <img src="${ARTE.url(e.anillosAbiertos ? 'anillo_si' : 'anillo_no')}" alt="" style="width:72px;height:72px;margin:0 auto">
+    const eligiendo = vertical && e.fase === 'elegir'; // la carta perdida baja para no tapar los personajes
+    if (eligiendo) d.perdida = { x: 12, y: alto - 458 };
+    const perdida = `<div class="abs perdida" style="left:${d.perdida.x}px;top:${d.perdida.y}px;${tomada ? 'opacity:.45' : ''}">
+      ${carta(e.perdida, 'c:' + e.perdida)}<div class="rotulo">${tomada ? 'Perdida (tomada)' : 'Carta perdida'}</div></div>`;
+    const anillo = eligiendo ? '' : `<div class="abs anillo" style="left:${d.anillo.x}px;top:${d.anillo.y}px">
+      <img src="${ARTE.url(e.anillosAbiertos ? 'anillo_si' : 'anillo_no')}" alt="">
       <div class="rotulo">${e.anillosAbiertos ? 'Se puede iniciar con Anillos' : 'No iniciar con Anillos'}</div></div>`;
 
     // Mi mano
     const mano = ordenar(e.manos[YO]);
-    const paso = Math.min(108, (920 - 104) / Math.max(1, mano.length - 1));
-    const inicio = (920 - (104 + paso * (mano.length - 1))) / 2;
-    const manoHtml = mano.map((c, i) => carta(c, 'c:' + c,
-      `${validas && !validas.includes(c) ? 'no' : ''} ${J.sel === c ? 'sel' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''}`,
-      validas && validas.includes(c) ? 'carta:' + c : ''
-    ).replace('class="carta', `style="left:${inicio + paso * i}px" class="carta`)).join('');
+    const filas = vertical && mano.length > 7
+      ? [mano.slice(0, Math.ceil(mano.length / 2)), mano.slice(Math.ceil(mano.length / 2))] : [mano];
+    const [anchoMano, anchoCarta, pasoMax] = vertical ? [608, 100, 106] : [920, 104, 108];
+    const manoHtml = filas.map((fila, f) => {
+      const paso = Math.min(pasoMax, (anchoMano - anchoCarta) / Math.max(1, fila.length - 1));
+      const inicio = (anchoMano - (anchoCarta + paso * (fila.length - 1))) / 2;
+      const arriba = vertical ? (filas.length === 2 ? 12 + 146 * f : 158) : 6;
+      return fila.map((c, i) => carta(c, 'c:' + c,
+        `${validas && !validas.includes(c) ? 'no' : ''} ${J.sel === c ? 'sel' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''}`,
+        validas && validas.includes(c) ? 'carta:' + c : ''
+      ).replace('class="carta', `style="left:${inicio + paso * i}px;top:${J.sel === c ? arriba - 14 : arriba}px" class="carta`)).join('');
+    }).join('');
 
     const miId = e.personajes[YO];
     const miTurnoVisible = e.fase !== 'fin' && M.actor(e) === YO && !J.mostrarBaza;
-    const yo = `<div class="yo">
+    const yo = eligiendo ? '' : `<div class="yo">
       ${miId ? carta(imgPersonaje(miId, e.n), `p:${miId}:${e.n}`, '', '', M.estadoObjetivo(e, YO) === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') : carta('dorso', null)}
       <div class="datos"><b style="color:#f1d98e">Tú${e.frodo === YO ? ' 💍' : ''}</b><br>${miId ? PERSONAJES[miId].nombre + '<br>' + progreso(YO) : 'Sin personaje'}
-      ${e.amenaza[YO] !== null ? carta('t' + e.amenaza[YO], 't:' + e.amenaza[YO]).replace('class="carta', 'style="width:36px;height:50px;margin-top:3px" class="carta') : ''}</div></div>`;
+      ${e.amenaza[YO] !== null ? carta('t' + e.amenaza[YO], 't:' + e.amenaza[YO], 'amenaza') : ''}</div></div>`;
 
     vista.innerHTML = `
       <div class="barra">
-        <div class="nombre">Cap. ${cap.n}: ${cap.titulo} · ${e.fase === 'jugar' || e.fase === 'fin' ? `Baza ${Math.min(e.totalBazas, e.numBaza + (J.mostrarBaza || e.fase === 'fin' ? 0 : 1))}/${e.totalBazas}` : 'Preparación'}</div>
-        <button class="sec ${J.prueba ? 'activo' : ''}" data-act="prueba">Modo prueba</button>
-        <button class="sec" data-act="velocidad">Ritmo: ${ajustes.velocidad}</button>
-        <button class="sec" data-act="registro">Registro</button>
-        <button class="sec" data-act="reglas">Reglas</button>
-        <button class="sec" data-act="pantalla">⛶</button>
-        <button class="sec" data-act="menu">Menú</button>
+        <div class="nombre">Cap. ${cap.n}${vertical ? '' : ': ' + cap.titulo} · ${e.fase === 'jugar' || e.fase === 'fin' ? `Baza ${Math.min(e.totalBazas, e.numBaza + (J.mostrarBaza || e.fase === 'fin' ? 0 : 1))}/${e.totalBazas}` : 'Preparación'}${J.prueba ? ' · Prueba' : ''}</div>
+        <button class="sec hamburguesa" data-act="opciones" aria-label="Menú">☰</button>
       </div>
       ${e.manos.map((_, p) => p === YO ? '' : panel(p, pos[p])).join('')}
       ${perdida}${anillo}${mesa}${eleccion}
-      <div class="mensaje">${mensaje ? `<span${miTurnoVisible ? ' style="border:2px solid #ffd45e"' : ''}>${mensaje}</span>` : ''}${botones}</div>
+      <div class="mensaje ${e.fase === 'elegir' ? 'eligiendo' : ''}">${mensaje ? `<span${miTurnoVisible ? ' style="border:2px solid #ffd45e"' : ''}>${mensaje}</span>` : ''}${botones}</div>
       ${yo}<div class="mano">${manoHtml}</div>
       <div class="marcador">Bazas jugadas: ${e.numBaza}/${e.totalBazas}<br>Tus bazas: ${e.bazas[YO]}</div>`;
 
@@ -536,18 +590,7 @@
       personaje: id => { if (J.sel === id) return responder({ t: 'elegir', id }); J.sel = id; pintar(); },
       confirmar: () => responder({ t: 'elegir', id: J.sel }),
       boton: v => responder(v),
-      prueba: () => { J.prueba = !J.prueba; ocultarZoom(); pintar(); },
-      velocidad: () => {
-        const v = Object.keys(VELOCIDADES);
-        ajustes.velocidad = v[(v.indexOf(ajustes.velocidad) + 1) % v.length]; guardarAjustes(); pintar();
-      },
-      registro: () => registro(),
-      reglas: () => reglas(),
-      pantalla: () => {
-        if (document.fullscreenElement) document.exitFullscreen();
-        else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
-      },
-      menu: () => confirmarSalida()
+      opciones: () => opciones()
     };
     if (modal.classList.contains('oculto')) manejadores = acciones;
     else manejadoresMesa = acciones;
@@ -573,6 +616,31 @@
     return manejadores;
   }
 
+  function opciones() {
+    const m = ventana(`<div class="caja opciones-juego">
+      <button data-act="cerrar">Volver al juego</button>
+      <button class="sec" data-act="prueba">Modo prueba: ${J.prueba ? 'sí' : 'no'}</button>
+      <button class="sec" data-act="velocidad">Ritmo: ${ajustes.velocidad}</button>
+      <button class="sec" data-act="registro">Registro</button>
+      <button class="sec" data-act="reglas">Reglas</button>
+      ${document.documentElement.requestFullscreen ? '<button class="sec" data-act="pantalla">Pantalla completa</button>' : ''}
+      <button class="sec" data-act="menu">Salir al menú</button>
+    </div>`);
+    const luego = f => () => { m.cerrar(); f(); };
+    m.prueba = luego(() => { J.prueba = !J.prueba; pintar(); });
+    m.velocidad = luego(() => {
+      const v = Object.keys(VELOCIDADES);
+      ajustes.velocidad = v[(v.indexOf(ajustes.velocidad) + 1) % v.length]; guardarAjustes(); opciones();
+    });
+    m.registro = luego(() => registro());
+    m.reglas = luego(reglas);
+    m.pantalla = luego(() => {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(() => {});
+    });
+    m.menu = luego(confirmarSalida);
+  }
+
   function confirmarSalida() {
     const m = ventana(`<div class="caja"><h2>¿Salir al menú?</h2><div>La ronda en curso se perderá.</div>
       <div class="fila"><button data-act="salir">Salir</button><button class="sec" data-act="cerrar">Seguir jugando</button></div></div>`);
@@ -581,12 +649,12 @@
 
   function registro(alCerrar) {
     const filas = J.registro.map(r => `<li>${r.texto}${J.prueba && r.secreto ? `<span style="color:#7fe0ff">${r.secreto}</span>` : ''}</li>`).reverse().join('');
-    ventana(`<div class="caja"><h2>Registro (lo más reciente arriba)</h2><div class="scroll" style="height:430px"><ul>${filas}</ul></div>
+    ventana(`<div class="caja"><h2>Registro (lo más reciente arriba)</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px"><ul>${filas}</ul></div>
       <div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`, alCerrar);
   }
 
   function reglas() {
-    ventana(`<div class="caja"><h2>Reglas</h2><div class="scroll" style="height:440px">
+    ventana(`<div class="caja"><h2>Reglas</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px">
       <h3>Objetivo</h3><p>Juego cooperativo: ganan si <b>todos</b> cumplen el objetivo de su personaje al terminar la ronda.</p>
       <h3>Cartas</h3><ul><li>Colinas, Montañas, Bosques y Sombras: 1 a 8. Anillos: 1 a 5.</li><li>Una carta queda boca arriba como «carta perdida».</li></ul>
       <h3>Preparación</h3><ul><li>Quien recibe el Anillo Único es Frodo.</li><li>Desde su izquierda, cada jugador elige personaje. Los marcados con ★ deben quedar elegidos.</li><li>Intercambio: pasas 1 carta boca abajo; quien la recibe devuelve 1 (puede ser la misma). El Anillo Único no se intercambia.</li></ul>

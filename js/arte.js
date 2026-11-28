@@ -117,7 +117,16 @@
         i.onerror = () => ok(false);
         i.src = 'img/dorso.jpg';
       });
-      try { const g = await almacen('readonly', s => s.get('paquete')); if (g) usar(g); } catch { /* sin almacenamiento */ }
+      try {
+        const g = await almacen('readonly', s => s.get('paquete'));
+        if (g) {
+          const copia = {};
+          for (const k in g) {
+            try { copia[k] = new Blob([await new Response(g[k]).arrayBuffer()], { type: g[k].type }); } catch { copia[k] = g[k]; }
+          }
+          usar(copia);
+        }
+      } catch { /* sin almacenamiento */ }
     },
     async cargar(archivo) {
       const datos = JSON.parse(await archivo.text());
