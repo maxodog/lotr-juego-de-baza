@@ -36,7 +36,28 @@
   const pista = new Audio();
   pista.preload = 'auto';
   let listaActual = null, deseada = null, pistas = [], indice = 0, fichaMusica = 0, ultimoSonido = 0, desbloqueado = false;
-  const efectosSonido = [1, 2, 3].flatMap(i => [0, 1].map(() => { const a = new Audio(); a.dataset.k = 's_carta' + i; a.preload = 'auto'; return a; }));
+  // Sonidos de cartas con Web Audio: en iPhone, reproducir otro elemento <audio> pausa la música.
+  let ctxAudio = null, cargandoSfx = false;
+  const sfx = {};
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* */ }
+  function contextoAudio() {
+    if (!ctxAudio) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; try { ctxAudio = new C(); } catch { return null; } }
+    return ctxAudio;
+  }
+  async function cargarSfx() {
+    const ctx = contextoAudio();
+    if (!ctx || cargandoSfx) return;
+    cargandoSfx = true;
+    try {
+      for (const i of [1, 2, 3]) {
+        const k = 's_carta' + i, u = audioUrl(k);
+        if (!u || (sfx[k] && sfx[k].u === u)) continue;
+        const datos = await (await fetch(u)).arrayBuffer();
+        const buf = await new Promise((ok, mal) => ctx.decodeAudioData(datos, ok, mal));
+        sfx[k] = { u, buf };
+      }
+    } catch { /* sin sonidos */ } finally { cargandoSfx = false; }
+  }
 
   function fundir(a, hasta, ms, fin, ficha) {
     const desde = a.volume, t0 = performance.now();
@@ -83,26 +104,28 @@
     const ahora = performance.now();
     if (ahora - ultimoSonido < 70) return;
     ultimoSonido = ahora;
+    const ctx = contextoAudio();
     const k = 's_carta' + (1 + Math.floor(Math.random() * 3)), u = audioUrl(k);
-    if (!u) return;
-    const grupo = efectosSonido.filter(a => a.dataset.k === k);
-    const a = grupo.find(x => x.paused) || grupo[0];
-    if (a.src !== u) a.src = u;
-    try { a.currentTime = 0; } catch { /* */ }
-    a.play().catch(() => {});
+    if (!ctx || !u) return;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (!sfx[k] || sfx[k].u !== u) { cargarSfx(); return; }
+    const fuente = ctx.createBufferSource(), vol = ctx.createGain();
+    fuente.buffer = sfx[k].buf;
+    vol.gain.value = 0.8;
+    fuente.connect(vol); vol.connect(ctx.destination);
+    fuente.start(0);
+    window.__sfx = (window.__sfx || 0) + 1;
   }
   // Primer toque: desbloquea todos los elementos de audio y retoma la música pendiente.
   function alTocar() {
+    const ctx = contextoAudio();
+    if (ctx && ctx.state !== 'running') {
+      ctx.resume().catch(() => {});
+      try { const b = ctx.createBuffer(1, 1, 22050), f = ctx.createBufferSource(); f.buffer = b; f.connect(ctx.destination); f.start(0); } catch { /* */ }
+    }
+    cargarSfx();
     if (!desbloqueado) {
-      let ok = 0;
-      for (const a of efectosSonido) {
-        const u = audioUrl(a.dataset.k);
-        if (!u) continue;
-        if (a.src !== u) a.src = u;
-        a.muted = true;
-        a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; ok++; if (ok >= efectosSonido.length) desbloqueado = true; })
-          .catch(() => { a.muted = false; });
-      }
+      desbloqueado = true;
       if (!listaActual && !pista.src) { // desbloquea también el elemento de la música
         const u = audioUrl('s_carta1');
         if (u) { pista.src = u; pista.muted = true; pista.play().then(() => { pista.pause(); pista.muted = false; }, () => { pista.muted = false; }); }
