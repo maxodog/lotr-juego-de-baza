@@ -69,6 +69,14 @@
     };
     requestAnimationFrame(paso);
   }
+  let estadoMusica = '';
+  function reproducir() {
+    pista.muted = false;
+    const p = pista.play();
+    if (p && p.then) p.then(() => { estadoMusica = ''; }, e => { estadoMusica = e && e.name || 'error'; });
+  }
+  pista.addEventListener('playing', () => { pista.muted = false; estadoMusica = ''; });
+  pista.addEventListener('error', () => { estadoMusica = 'error ' + (pista.error ? pista.error.code : '?'); });
   function apagarMusica(rapido) {
     const ficha = ++fichaMusica;
     if (!listaActual) { pista.pause(); return; }
@@ -79,14 +87,15 @@
     const u = audioUrl(pistas[indice % pistas.length]);
     if (!u) return;
     if (pista.src !== u) pista.src = u;
+    pista.muted = false;
     try { pista.volume = 0; } catch { /* */ }
-    pista.play().catch(() => {});
+    reproducir();
     fundir(pista, VOLUMEN[listaActual] || 0.4, 1200, null, fichaMusica);
   }
   function poner(lista) {
     deseada = lista;
     if (!ajustes.musica || !lista) { apagarMusica(); return; }
-    if (listaActual === lista) { if (pista.paused) pista.play().catch(() => {}); return; }
+    if (listaActual === lista) { if (pista.paused || pista.muted) reproducir(); return; }
     const ps = LISTAS[lista].filter(audioUrl);
     if (!ps.length) { apagarMusica(); return; }
     ++fichaMusica;
@@ -124,14 +133,8 @@
       try { const b = ctx.createBuffer(1, 1, 22050), f = ctx.createBufferSource(); f.buffer = b; f.connect(ctx.destination); f.start(0); } catch { /* */ }
     }
     cargarSfx();
-    if (!desbloqueado) {
-      desbloqueado = true;
-      if (!listaActual && !pista.src) { // desbloquea también el elemento de la música
-        const u = audioUrl('s_carta1');
-        if (u) { pista.src = u; pista.muted = true; pista.play().then(() => { pista.pause(); pista.muted = false; }, () => { pista.muted = false; }); }
-      }
-    }
-    if (ajustes.musica && listaActual && pista.paused) pista.play().catch(() => {});
+    desbloqueado = true;
+    if (ajustes.musica && listaActual && (pista.paused || pista.muted)) reproducir();
     else if (ajustes.musica && !listaActual && deseada && deseada !== 'victoria' && deseada !== 'derrota' && !audio) poner(deseada);
   }
   ['pointerup', 'touchend', 'click'].forEach(t => document.addEventListener(t, alTocar, true));
@@ -1410,7 +1413,7 @@
       <button class="sec" data-act="capitulo">Reglas del capítulo</button>
       ${RED_J.rol ? '' : `<button class="sec" data-act="prueba">Modo prueba: ${J.prueba ? 'sí' : 'no'}</button>`}
       <button class="sec" data-act="velocidad">Ritmo: ${ajustes.velocidad}</button>
-      <button class="sec" data-act="musica">Música: ${ajustes.musica ? 'sí' : 'no'}</button>
+      <button class="sec" data-act="musica">Música: ${ajustes.musica ? 'sí' : 'no'}${ajustes.musica && listaActual ? (estadoMusica ? ' (' + estadoMusica + ')' : pista.paused ? ' (en pausa)' : '') : ''}</button>
       <button class="sec" data-act="sonidos">Sonidos: ${ajustes.sonidos ? 'sí' : 'no'}</button>
       <button class="sec" data-act="registro">Registro</button>
       <button class="sec" data-act="reglas">Reglas generales</button>
