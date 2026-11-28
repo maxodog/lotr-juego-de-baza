@@ -5,7 +5,7 @@
 
   const $ = s => document.querySelector(s);
   const escena = $('#escena'), vista = $('#vista'), modal = $('#modal'), zoom = $('#zoom'), efectos = $('#efectos');
-  const YO = 0; // asiento del jugador en este dispositivo
+  let YO = 0; // asiento del jugador en este dispositivo (en línea, el que asigna el anfitrión)
 
   const VELOCIDADES = { Lento: 2400, Normal: 1600, 'Rápido': 950 };
   const VUELO = { Lento: 680, Normal: 560, 'Rápido': 430 };
@@ -27,8 +27,8 @@
   let audio = null;
 
   /* ---------- música y sonidos (desde el paquete propio o la carpeta audio/) ---------- */
-  const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], victoria: ['m_victoria'] };
-  const VOLUMEN = { menu: 0.45, comunidad: 0.3, victoria: 0.6 };
+  const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], victoria: ['m_victoria'], derrota: ['m_derrota'] };
+  const VOLUMEN = { menu: 0.45, comunidad: 0.3, victoria: 0.6, derrota: 0.6 };
   let musica = null, listaActual = null, deseada = null, ultimoSonido = 0;
   const audioUrl = k => ARTE.voz('audio/' + k + '.mp3');
   function fundir(a, hasta, ms, fin) {
@@ -64,7 +64,7 @@
     };
     a.onended = () => {
       if (musica !== a) return;
-      if (lista === 'victoria') { musica = null; listaActual = null; return; }
+      if (lista === 'victoria' || lista === 'derrota') { musica = null; listaActual = null; return; }
       i++; tocar();
     };
     tocar();
@@ -84,7 +84,7 @@
   document.addEventListener('pointerdown', () => {
     if (!ajustes.musica) return;
     if (musica && musica.paused) musica.play().catch(() => {});
-    else if (!musica && deseada && deseada !== 'victoria' && !audio) poner(deseada);
+    else if (!musica && deseada && deseada !== 'victoria' && deseada !== 'derrota' && !audio) poner(deseada);
   }, true);
 
   /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
@@ -189,7 +189,7 @@
     if (p === YO) return zona('.mano') && { ...zona('.mano'), x: zona('.mano').x + zona('.mano').w / 2 - 50, w: 100, h: 140 };
     return zona(`[data-panel="${p}"] .retrato`) || zona(`[data-panel="${p}"]`);
   }
-  const ritmo = () => VUELO[ajustes.velocidad] || 560;
+  const ritmo = () => (VUELO[ajustes.velocidad] || 560) * (J && J.atrasado ? 0.4 : 1);
 
   function volar(img, desde, hasta, { ms = ritmo(), desvanecer = false, girar = 0 } = {}) {
     if (!desde || !hasta || !escena.animate) return Promise.resolve();
@@ -376,7 +376,8 @@
     J = null;
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
     redibujar = () => { if (modal.classList.contains('oculto')) portada(); };
-    manejadores = { jugar: () => menu(), musica: () => { alternarMusica(); portada(); } };
+    if (RED_J.rol) cerrarSala();
+    manejadores = { jugar: () => menu(), enLinea: () => sala(), musica: () => { alternarMusica(); portada(); } };
     poner('menu');
     vista.innerHTML = `
       <div class="portada">
@@ -388,8 +389,9 @@
             <div class="tapa"><img src="${ARTE.url(g.img)}" alt=""></div>
             <span>${g.detalle}</span>
           </div>`).join('')}</div>
-        <button class="grande jugar" data-act="jugar">Jugar</button>
-        <div class="pie">Beta · juego cooperativo para 1 jugador y 2 o 3 bots</div>
+        <div class="fila botones-portada"><button class="grande jugar" data-act="jugar">Jugar</button>
+        <button class="grande sec en-linea" data-act="enLinea">Jugar en línea</button></div>
+        <div class="pie">Beta · juego cooperativo: solo con bots o con amigos en línea</div>
       </div>`;
   }
 
@@ -399,6 +401,7 @@
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
     redibujar = () => { if (modal.classList.contains('oculto')) menu(); };
     poner('menu');
+    if (RED_J.rol === 'anfitrion') difundir({ t: 'espera', nombres: nombresLobby() });
     const c = CAPITULOS[ajustes.capitulo - 1];
     const pr = ajustes.progreso[c.n];
     manejadores = {
@@ -412,6 +415,7 @@
       cargar: () => elegirPaquete(),
       musica: () => { alternarMusica(); menu(); },
       portada: () => portada(),
+      verSala: () => salaAnfitrion(),
       quitar: async () => { await ARTE.quitar(); fondo(); menu(); }
     };
     const ob = c.grupos ? c.grupos.flatMap(g => g.obligatorios) : c.obligatorios;
@@ -425,6 +429,7 @@
     const avance = pr ? `<div class="avance">En curso: ronda ${pr.rondas + 1}${c.larga ? ` · completados ${M.requeridos(c).filter(x => pr.completados.includes(x)).length}/${M.requeridos(c).length}` : ''}${c.evento === 'moria' ? ` · eventos ${pr.eventos.length}/4` : ''}${c.grupos ? ` · grupos ${pr.grupos.length}/2` : ''}</div>` : '';
     vista.innerHTML = `
       <button class="sec volver-portada" data-act="portada" aria-label="Portada">‹ Inicio</button>
+      ${RED_J.rol === 'anfitrion' ? `<div class="aviso-sala" data-act="verSala">Sala ${RED_J.codigo} · ${RED_J.invitados.filter(g => g.link).length + 1} jugadores${RED_J.invitados.filter(g => g.link).length + 1 > ajustes.jugadores ? ' · <b>elige 4 participantes</b>' : ''} · <u>ver sala</u></div>` : ''}
       <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
       <div class="titulo"><span>La Comunidad del Anillo</span><small>Juego de bazas cooperativo</small></div>
       <div class="selector">
@@ -439,7 +444,7 @@
           <div><b>Evento:</b> ${evento}</div>${regalos ? `<div><b>Regalos:</b> ${regalos}</div>` : ''}</div>${avance}</div>
         </div>
       </div>
-      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad()} de 175). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
+      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad()} de 176). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
       <div class="capitulos-num">${CAPITULOS.map(k => `<button class="num ${k.n === c.n ? 'sel' : ''} ${ajustes.superados.includes(k.n) ? 'ok' : ''} ${ajustes.progreso[k.n] ? 'curso' : ''}" data-act="cap:${k.n}">${k.n}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>
@@ -486,6 +491,9 @@
 
   /* Empieza (o continúa) el capítulo seleccionado. */
   function comenzarCapitulo(mismaMesa) {
+    if (RED_J.rol === 'anfitrion' && RED_J.invitados.filter(g => g.link).length + 1 > ajustes.jugadores) {
+      return ventana(`<div class="caja"><h2>Faltan asientos</h2><div>Hay ${RED_J.invitados.filter(g => g.link).length + 1} personas en la sala: elige «Tú + 3 bots» (4 participantes).</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
+    }
     const cap = CAPITULOS[ajustes.capitulo - 1];
     const pr = ajustes.progreso[cap.n] || null;
     if (cap.evento === 'moria') {
@@ -515,9 +523,9 @@
     const e = M.nuevaRonda({ capitulo: cap.n, jugadores: ajustes.jugadores, finAnticipado: ajustes.finAnticipado, progreso: pr, evento });
     const previo = J;
     J = {
-      e, activa: true, prueba: previo ? previo.prueba : false,
-      nombres: mismaMesa && previo && previo.nombres.length === e.n ? previo.nombres : nombresBots(e.n),
-      humanos: [YO], registro: mismaMesa && previo ? previo.registro : [], mensaje: '', botones: [], sel: null, nuevas: [],
+      e, activa: true, prueba: previo && !RED_J.rol ? previo.prueba : false,
+      nombres: RED_J.rol ? nombresSala(e.n) : (mismaMesa && previo && previo.nombres.length === e.n ? previo.nombres : nombresBots(e.n)),
+      humanos: RED_J.rol ? [0, ...RED_J.invitados.filter(g => g.link && g.asiento < e.n).map(g => g.asiento)] : [YO], registro: mismaMesa && previo ? previo.registro : [], mensaje: '', botones: [], sel: null, nuevas: [],
       mostrarBaza: null, resolver: null, ocultas: [], reparto: true, mesa: []
     };
     const ronda = (pr ? pr.rondas : 0) + 1;
@@ -525,6 +533,7 @@
     if (e.perdidas.length) anotar(`Carta${e.perdidas.length > 1 ? 's' : ''} perdida${e.perdidas.length > 1 ? 's' : ''}: ${e.perdidas.map(nombreCarta).join(', ')}.`);
     if (e.evento !== 'espejo') anotar(`${nombre(e.portador)} ${e.portador === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
     const jugar = () => { redibujar = pintar; poner('comunidad'); pintar(); bucle(J); };
+    if (RED_J.rol) enviarRonda(J, ronda === 1);
     if (ronda === 1) relato(jugar); else jugar();
   }
 
@@ -630,10 +639,12 @@
     while (P.activa && P.e.fase !== 'fin') {
       const e = P.e, p = M.actor(e);
       let accion, prob = null;
-      if (P.humanos.includes(p)) {
+      if (p === YO) {
         P.sel = null; P.botones = []; P.mensaje = ''; P.pideAnillo = false;
         accion = await pedir(P);
         P.sel = null; P.botones = []; P.nuevas = []; P.pideAnillo = false;
+      } else if (P.humanos.includes(p) && (accion = await esperarRemoto(P, p))) {
+        // jugada de un invitado
       } else {
         P.mensaje = textoEspera(e, p);
         P.botones = [];
@@ -647,6 +658,7 @@
       }
       if (!P.activa) return;
       const eventos = M.aplicar(e, accion);
+      if (RED_J.rol) difundir({ t: 'paso', e, eventos });
       await presentar(P, eventos, prob);
       P.ocultas = [];
       P.yaVolo = false;
@@ -659,11 +671,11 @@
   async function presentar(P, eventos, prob) {
     const pct = prob === null || prob === undefined ? '' : ` [prueba: éxito estimado ${Math.round(prob * 100)}%]`;
     const e = P.e;
-    const pausa = (f = 1) => { pintar(); return espera(VELOCIDADES[ajustes.velocidad] * f); };
+    const pausa = (f = 1) => { pintar(); return espera(VELOCIDADES[ajustes.velocidad] * f * (P.atrasado ? 0.3 : 1)); };
     const aviso = async (t, f = 1) => { P.mensaje = t; await pausa(f); };
     for (const v of eventos) {
       if (!P.activa) return;
-      const mio = P.humanos.includes(v.p ?? v.de);
+      const mio = (v.p ?? v.de) === YO;
       switch (v.t) {
         case 'grupo':
           anotar(`${nombre(v.p)} elige el grupo ${v.g + 1}.`);
@@ -712,7 +724,7 @@
           break;
         case 'dar':
         case 'devolver': {
-          const ve = P.humanos.includes(v.de) || P.humanos.includes(v.a);
+          const ve = v.de === YO || v.a === YO;
           const base = `${quien(v.de)} ${v.t === 'dar' ? 'pasa' : 'devuelve'} 1 carta a ${quien(v.a)}`;
           anotar(ve ? `${base}: ${nombreCarta(v.c)}.` : `${base}.`, ve ? '' : ` [prueba: ${nombreCarta(v.c)}]${pct}`);
           if (v.de !== YO || !P.yaVolo) {
@@ -820,13 +832,14 @@
   function final(P) {
     const e = P.e, r = e.resultado, cap = CAPITULOS[e.capitulo - 1];
     const pr = r.progreso;
-    if (r.capituloGanado) {
+    const invitado = RED_J.rol === 'invitado';
+    if (invitado) { /* el progreso lo guarda el anfitrión */ } else if (r.capituloGanado) {
       if (!ajustes.superados.includes(e.capitulo)) ajustes.superados.push(e.capitulo);
       delete ajustes.progreso[e.capitulo];
     } else if (cap.larga || cap.grupos) ajustes.progreso[e.capitulo] = pr;
     guardarAjustes();
     pintar();
-    if (r.victoria) { confeti(r.capituloGanado ? 260 : 150); poner('victoria'); } else { derrotaVisual(); apagarMusica(); }
+    if (r.victoria) { confeti(r.capituloGanado ? 260 : 150); poner('victoria'); } else { derrotaVisual(); poner('derrota'); }
     const filas = e.personajes.map((id, p) => {
       const ok = r.cumplidos[p];
       const marca = r.mithril === p ? '<span class="estado hecho">✔ Cota de Mithril</span>'
@@ -849,16 +862,18 @@
       ${r.anticipado && !r.derrota ? '<div class="nota">Ronda terminada antes: el resultado ya era seguro.</div>' : ''}
       ${r.mithril !== null ? `<div class="nota">Se usó la Cota de Mithril para ${PERSONAJES[e.personajes[r.mithril]].nombre}.</div>` : ''}
       <table class="resultado">${filas}</table>${estadoCap}
-      <div class="fila">
+      ${invitado ? '<div class="nota">El anfitrión decide cómo seguir.</div>' : ''}
+      <div class="fila">${invitado ? '<button class="sec" data-act="registro">Registro</button><button class="sec" data-act="salirSala">Salir de la sala</button>' : `
         ${siguiente ? '<button data-act="siguiente">Siguiente capítulo</button>' : ''}
         ${largo && r.victoria && !r.capituloGanado ? '<button data-act="ronda">Siguiente ronda</button>' : ''}
         ${!r.victoria ? `<button data-act="ronda">${largo ? 'Reintentar ronda' : 'Reintentar'}</button>` : ''}
         ${largo && !r.victoria ? '<button class="sec" data-act="reinicio">Reiniciar capítulo</button>' : ''}
         ${r.capituloGanado ? '<button class="sec" data-act="repetir">Repetir capítulo</button>' : ''}
         <button class="sec" data-act="registro">Registro</button>
-        <button class="sec" data-act="menu">Menú</button>
+        <button class="sec" data-act="menu">Menú</button>`}
       </div></div>`);
     manejadores = {
+      salirSala,
       siguiente: () => { ajustes.capitulo = e.capitulo + 1; guardarAjustes(); comenzarCapitulo(false); },
       ronda: () => comenzarCapitulo(true),
       reinicio: () => { delete ajustes.progreso[e.capitulo]; guardarAjustes(); comenzarCapitulo(false); },
@@ -1084,11 +1099,13 @@
     return true;
   }
 
+  const rel = p => (p - YO + J.e.n) % J.e.n; // posición en pantalla: yo siempre abajo
+
   function pintar() {
     if (!J) return;
     if (arrastre && arrastre.activo) return; // no interrumpir un arrastre
     const e = J.e, cap = CAPITULOS[e.capitulo - 1], d = disposicion(e.n), pos = d.pos;
-    const miTurno = !!J.resolver && J.humanos.includes(M.actor(e)) && !J.botones.some(b => b[1] === 'ok');
+    const miTurno = !!J.resolver && M.actor(e) === YO && !J.botones.some(b => b[1] === 'ok');
     let mensaje = J.mensaje, botones = J.botones.map(([t, v]) => `<button data-act="boton:${v}">${t}</button>`).join('');
     let validas = null;
     if (miTurno) {
@@ -1127,7 +1144,7 @@
       const jugadas = J.mostrarBaza ? J.mostrarBaza.cartas.map(j => ({ ...j, oculta: false })) : J.mesa;
       mesa += `<div class="mesa" data-drop="mesa" style="${d.mesa}"><span>Suelta aquí</span></div>`;
       for (let p = 0; p < e.n; p++) {
-        const { x, y } = pos[p].jugada;
+        const { x, y } = pos[rel(p)].jugada;
         const j = jugadas.find(k => k.p === p);
         const estilo = `left:${x}px;top:${y}px;width:${d.w}px;height:${d.h}px`;
         if (!j || J.ocultas.includes(j.c) || J.volando === p) { mesa += `<div class="hueco" data-slot="${p}" style="${estilo}"></div>`; continue; }
@@ -1194,7 +1211,7 @@
         ${evCarta}
         <button class="sec hamburguesa" data-act="opciones" aria-label="Menú"><span></span><span></span><span></span></button>
       </div>
-      ${e.manos.map((_, p) => p === YO ? '' : panel(p, pos[p])).join('')}
+      ${e.manos.map((_, p) => p === YO ? '' : panel(p, pos[rel(p)])).join('')}
       ${perdida}${anillo}${revelado}${mesa}${eleccion}
       <div class="mensaje ${eligiendo ? 'eligiendo' : ''}">${mensaje ? `<span class="${miTurno ? 'tuyo' : ''}">${mensaje}</span>` : ''}${botones}</div>
       ${yo}<div class="mano">${manoHtml}</div>
@@ -1312,14 +1329,14 @@
       <h2>Menú</h2>
       <button data-act="cerrar">Volver al juego</button>
       <button class="sec" data-act="capitulo">Reglas del capítulo</button>
-      <button class="sec" data-act="prueba">Modo prueba: ${J.prueba ? 'sí' : 'no'}</button>
+      ${RED_J.rol ? '' : `<button class="sec" data-act="prueba">Modo prueba: ${J.prueba ? 'sí' : 'no'}</button>`}
       <button class="sec" data-act="velocidad">Ritmo: ${ajustes.velocidad}</button>
       <button class="sec" data-act="musica">Música: ${ajustes.musica ? 'sí' : 'no'}</button>
       <button class="sec" data-act="sonidos">Sonidos: ${ajustes.sonidos ? 'sí' : 'no'}</button>
       <button class="sec" data-act="registro">Registro</button>
       <button class="sec" data-act="reglas">Reglas generales</button>
       ${document.documentElement.requestFullscreen ? '<button class="sec" data-act="pantalla">Pantalla completa</button>' : ''}
-      <button class="sec" data-act="menu">Salir al menú</button>
+      <button class="sec" data-act="menu">${RED_J.rol === 'invitado' ? 'Salir de la sala' : 'Salir al menú'}</button>
     </div>`);
     const luego = f => () => { m.cerrar(); f(); };
     m.prueba = luego(() => { J.prueba = !J.prueba; pintar(); });
@@ -1336,7 +1353,7 @@
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen().catch(() => {});
     });
-    m.menu = luego(confirmarSalida);
+    m.menu = luego(RED_J.rol === 'invitado' ? salirSala : confirmarSalida);
   }
 
   function alternarMusica() {
@@ -1392,6 +1409,276 @@
     </div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
   }
 
+  /* ---------- juego en línea ---------- */
+  const RED_J = { gen: 0, rol: null, codigo: '', invitados: [], link: null, cola: [], procesando: false, esperando: {}, pendiente: {} };
+  const miId = (() => { try { let i = localStorage.getItem('lotr-id'); if (!i) { i = Math.random().toString(36).slice(2, 12); localStorage.setItem('lotr-id', i); } return i; } catch { return Math.random().toString(36).slice(2, 12); } })();
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const limpiarNombre = t => String(t || '').replace(/[<>"&]/g, '').trim().slice(0, 14);
+  const miNombre = () => ajustes.nombre || 'Anfitrión';
+  const enlaceSala = c => location.href.split('#')[0] + '#' + c;
+
+  function enviar(link, m) { try { if (link && link.open !== false) link.send(m); } catch { /* conexión caída */ } }
+  function difundir(m) { for (const g of RED_J.invitados) if (g.link) enviar(g.link, { ...m, asiento: g.asiento }); }
+  const nombresLobby = () => [miNombre(), ...RED_J.invitados.filter(g => g.link).map(g => g.nombre)];
+  function nombresSala(n) {
+    const base = nombresBots(n);
+    const usados = new Set();
+    const out = base.slice();
+    out[0] = miNombre(); usados.add(out[0]);
+    for (const g of RED_J.invitados) if (g.asiento < n) { out[g.asiento] = g.nombre; usados.add(g.nombre); }
+    const libres = NOMBRES_BOTS.filter(x => !usados.has(x));
+    for (let p = 1; p < n; p++) if (!RED_J.invitados.some(g => g.asiento === p)) out[p] = libres.shift() || ('Bot ' + p);
+    return out;
+  }
+  function enviarRonda(P, conRelato) {
+    for (const g of RED_J.invitados) if (g.link && g.asiento < P.e.n)
+      enviar(g.link, { t: 'ronda', e: P.e, nombres: P.nombres, asiento: g.asiento, relato: conRelato, humanos: P.humanos });
+  }
+
+  // Espera la jugada de un invitado; si se desconecta, juega un bot por él (devuelve null).
+  function esperarRemoto(P, p) {
+    P.mensaje = textoEspera(P.e, p); P.botones = []; pintar();
+    if (!P.humanos.includes(p)) return Promise.resolve(null);
+    // La jugada pudo llegar mientras el anfitrión aún animaba la anterior.
+    const ya = RED_J.pendiente[p];
+    delete RED_J.pendiente[p];
+    if (ya && M.accionesLegales(P.e).some(a => JSON.stringify(a) === JSON.stringify(ya))) return Promise.resolve(ya);
+    return new Promise(r => { RED_J.esperando[p] = r; });
+  }
+  function soltarEspera(p, v) {
+    const r = RED_J.esperando[p];
+    if (r) { delete RED_J.esperando[p]; r(v); } else if (v) RED_J.pendiente[p] = v;
+  }
+
+  function sala() {
+    cerrarModal();
+    redibujar = () => {};
+    const codigoHash = (location.hash.slice(1) || '').toUpperCase();
+    abrirModal(`<div class="caja sala-caja"><h2>Jugar en línea</h2>
+      <label class="campo">Tu nombre<input id="nombreSala" maxlength="14" value="${esc(ajustes.nombre || '')}" placeholder="Tu nombre"></label>
+      <button data-act="crear">Crear sala</button>
+      <div class="o">o únete con un código</div>
+      <div class="fila"><input id="codigoSala" maxlength="5" value="${/^[A-Z0-9]{5}$/.test(codigoHash) ? codigoHash : ''}" placeholder="CÓDIGO" autocapitalize="characters"><button class="sec" data-act="unirse">Unirse</button></div>
+      <div class="aviso" id="estadoSala"></div>
+      <div class="nota">Cada jugador usa su celular. Los asientos libres los juega un bot. Para ver las cartas reales, cada uno debe cargar su mis-cartas.json.</div>
+      <div class="fila"><button class="sec" data-act="volver">Volver</button></div></div>`);
+    const nombreOk = () => {
+      const n = limpiarNombre(document.getElementById('nombreSala').value);
+      if (!n) { document.getElementById('estadoSala').textContent = 'Escribe tu nombre.'; return null; }
+      ajustes.nombre = n; guardarAjustes(); return n;
+    };
+    manejadores = {
+      volver: () => { cerrarSala(); portada(); },
+      crear: () => { if (nombreOk()) crearSala(); },
+      unirse: () => { if (nombreOk()) unirseSala(document.getElementById('codigoSala').value); }
+    };
+  }
+
+  /* --- anfitrión --- */
+  function crearSala() {
+    cerrarSala(); RED_J.gen++;
+    RED_J.rol = 'anfitrion';
+    document.getElementById('estadoSala').textContent = 'Creando sala…';
+    RED.crear({
+      listo: c => { RED_J.codigo = c; salaAnfitrion(); },
+      error: t => { RED_J.rol = null; const el = document.getElementById('estadoSala'); if (el) el.textContent = t; else aviso(t); },
+      enlace: link => {
+        link.on('data', m => datosAnfitrion(link, m));
+        link.on('close', () => salioInvitado(link));
+        link.on('error', () => {});
+      }
+    });
+  }
+  function salaAnfitrion() {
+    cerrarModal();
+    redibujar = () => {};
+    const conectados = RED_J.invitados.filter(g => g.link);
+    abrirModal(`<div class="caja sala-caja"><h2>Sala ${RED_J.codigo}</h2>
+      <div class="codigo-grande">${RED_J.codigo}</div>
+      <div class="nota">Comparte este código o el enlace. Hasta 3 invitados.</div>
+      <div class="fila"><button class="sec" data-act="compartir">Compartir enlace</button></div>
+      <ul class="lista-sala"><li>${esc(miNombre())} (anfitrión)</li>${conectados.map(g => `<li>${esc(g.nombre)}</li>`).join('')}${conectados.length ? '' : '<li class="tenue">Esperando jugadores…</li>'}</ul>
+      <div class="fila"><button data-act="aCapitulos">Elegir capítulo</button><button class="sec" data-act="cerrarSala">Cerrar sala</button></div></div>`);
+    manejadores = {
+      compartir: () => {
+        const url = enlaceSala(RED_J.codigo);
+        if (navigator.share) navigator.share({ title: 'Juego de bazas', text: 'Únete a mi sala ' + RED_J.codigo, url }).catch(() => {});
+        else if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => aviso('Enlace copiado.'), () => aviso(url));
+        else aviso(url);
+      },
+      aCapitulos: () => { if (conectados.length + 1 > 3) ajustes.jugadores = 4; menu(); },
+      cerrarSala: () => { cerrarSala(); portada(); }
+    };
+  }
+  function datosAnfitrion(link, m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'hola') {
+      const nombreG = limpiarNombre(m.nombre) || 'Invitado';
+      let g = RED_J.invitados.find(x => x.id === m.id);
+      if (g && g.link && g.link !== link) { try { g.link.close(); } catch { /* */ } }
+      if (!g) {
+        const ocupados = new Set(RED_J.invitados.map(x => x.asiento));
+        let asiento = 1;
+        while (ocupados.has(asiento)) asiento++;
+        const enJuego = J && J.activa;
+        if (asiento > 3 || (enJuego && asiento >= J.e.n)) { enviar(link, { t: 'llena' }); setTimeout(() => { try { link.close(); } catch { /* */ } }, 400); return; }
+        g = { id: m.id, asiento };
+        RED_J.invitados.push(g);
+      }
+      g.nombre = nombreG; g.link = link;
+      if (J && J.activa && g.asiento < J.e.n) {
+        // vuelve (o entra) a una partida en curso: retoma su asiento
+        if (!J.humanos.includes(g.asiento)) J.humanos.push(g.asiento);
+        J.nombres[g.asiento] = nombreG;
+        enviar(link, { t: 'ronda', e: J.e, nombres: J.nombres, asiento: g.asiento, relato: false, humanos: J.humanos });
+        anotar(`${nombreG} se une a la partida.`);
+        pintar();
+      } else {
+        enviar(link, { t: 'espera', nombres: nombresLobby(), asiento: g.asiento });
+        difundir({ t: 'espera', nombres: nombresLobby() });
+        if (!modal.classList.contains('oculto') && modal.querySelector('.sala-caja')) salaAnfitrion();
+        else if (!J) menu();
+      }
+    } else if (m.t === 'accion') {
+      const g = RED_J.invitados.find(x => x.link === link);
+      if (!g || !J || !J.activa || M.actor(J.e) !== g.asiento) return;
+      const legal = M.accionesLegales(J.e).some(a => JSON.stringify(a) === JSON.stringify(m.accion));
+      if (legal) soltarEspera(g.asiento, m.accion);
+    }
+  }
+  function salioInvitado(link) {
+    const g = RED_J.invitados.find(x => x.link === link);
+    if (!g) return;
+    g.link = null;
+    if (J && J.activa) {
+      J.humanos = J.humanos.filter(x => x !== g.asiento);
+      anotar(`${g.nombre} se desconectó: juega un bot por él hasta que vuelva.`);
+      soltarEspera(g.asiento, null);
+      pintar();
+    } else {
+      RED_J.invitados = RED_J.invitados.filter(x => x !== g);
+      difundir({ t: 'espera', nombres: nombresLobby() });
+      if (!modal.classList.contains('oculto') && modal.querySelector('.sala-caja')) salaAnfitrion();
+      else if (!J) menu();
+    }
+  }
+  function cerrarSala() {
+    if (RED_J.rol === 'anfitrion') difundir({ t: 'cerrada' });
+    RED_J.rol = null; RED_J.invitados = []; RED_J.link = null; RED_J.cola = []; RED_J.codigo = ''; RED_J.pendiente = {};
+    YO = 0;
+    for (const k in RED_J.esperando) soltarEspera(+k, null);
+    const tok = ++RED_J.gen; // si enseguida se crea o se une a otra sala, no se cierra la nueva
+    setTimeout(() => { if (RED_J.gen === tok) RED.cerrar(); }, 200);
+  }
+
+  /* --- invitado --- */
+  function unirseSala(codigo) {
+    cerrarSala(); RED_J.gen++;
+    const estado = t => { const el = document.getElementById('estadoSala'); if (el) el.textContent = t; };
+    estado('Conectando…');
+    RED_J.rol = 'invitado';
+    RED.unirse(codigo, {
+      estado,
+      error: t => { RED_J.rol = null; estado(t); },
+      abierto: link => {
+        RED_J.link = link;
+        RED_J.codigo = codigo.toUpperCase();
+        link.on('data', datosInvitado);
+        link.on('close', () => { if (RED_J.link === link) perdidaAnfitrion(); });
+        link.on('error', () => {});
+        enviar(link, { t: 'hola', nombre: ajustes.nombre, id: miId });
+        esperaInvitado([]);
+      }
+    });
+  }
+  function esperaInvitado(nombres, texto) {
+    if (J) J.activa = false;
+    J = null;
+    detenerVoz(); limpiarEfectos(); ocultarZoom();
+    vista.innerHTML = '';
+    redibujar = () => {};
+    poner('menu');
+    abrirModal(`<div class="caja sala-caja"><h2>Sala ${RED_J.codigo}</h2>
+      <div class="nota">${texto || 'Conectado. Esperando que el anfitrión elija el capítulo…'}</div>
+      <ul class="lista-sala">${nombres.map((n, i) => `<li>${esc(n)}${i === 0 ? ' (anfitrión)' : ''}</li>`).join('')}</ul>
+      <div class="fila"><button class="sec" data-act="salirSala">Salir de la sala</button></div></div>`);
+    manejadores = { salirSala };
+  }
+  function salirSala() { cerrarSala(); portada(); }
+  function perdidaAnfitrion() {
+    if (RED_J.rol !== 'invitado') return;
+    RED_J.rol = null; YO = 0;
+    const P = J;
+    if (P) P.activa = false;
+    J = null;
+    portada();
+    aviso('Se perdió la conexión con el anfitrión. Si la sala sigue abierta, vuelve a unirte con el mismo código.');
+  }
+  function datosInvitado(m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'llena') { RED_J.rol = null; YO = 0; portada(); aviso('La sala está llena.'); return; }
+    if (m.t === 'cerrada') { RED_J.rol = null; RED_J.link = null; YO = 0; if (J) J.activa = false; J = null; portada(); aviso('El anfitrión cerró la sala.'); return; }
+    if (m.t === 'espera') { esperaInvitado(m.nombres || []); return; }
+    if (m.t === 'ronda') { rondaInvitado(m); return; }
+    if (m.t === 'paso' && J && J.activa) { RED_J.cola.push(m); procesarCola(); }
+  }
+  function rondaInvitado(m) {
+    cerrarModal(); ocultarZoom(); detenerVoz(); limpiarEfectos();
+    if (J) J.activa = false;
+    YO = m.asiento;
+    RED_J.cola = [];
+    const previo = J;
+    J = {
+      e: m.e, activa: true, prueba: false, nombres: m.nombres, humanos: m.humanos || [],
+      registro: previo ? previo.registro : [], mensaje: '', botones: [], sel: null, nuevas: [],
+      mostrarBaza: null, resolver: null, ocultas: [], reparto: true, mesa: m.e.baza.map(j => ({ ...j })), listo: false
+    };
+    const cap = CAPITULOS[m.e.capitulo - 1];
+    anotar(`— Capítulo ${m.e.capitulo}: ${cap.titulo} —`);
+    const P = J;
+    const jugar = async () => {
+      redibujar = pintar; poner('comunidad'); pintar();
+      if (P.e.eventosIniciales && P.e.eventosIniciales.length && m.relato) await presentar(P, P.e.eventosIniciales, null);
+      P.listo = true;
+      procesarCola();
+    };
+    if (m.relato) relato(jugar); else jugar();
+  }
+  async function procesarCola() {
+    const P = J;
+    if (!P || !P.listo || RED_J.procesando) return;
+    RED_J.procesando = true;
+    try {
+      while (P.activa && RED_J.cola.length) {
+        const m = RED_J.cola.shift();
+        P.atrasado = RED_J.cola.length > 1;
+        P.e = m.e;
+        P.resolver = null;
+        await presentar(P, m.eventos, null);
+        P.ocultas = []; P.yaVolo = false;
+      }
+      P.atrasado = false;
+    } finally { RED_J.procesando = false; }
+    if (!P.activa || J !== P) return;
+    if (P.e.fase === 'fin') { final(P); return; }
+    if (M.actor(P.e) === YO && !P.resolver) {
+      P.sel = null; P.botones = []; P.mensaje = ''; P.pideAnillo = false;
+      const accion = await pedir(P);
+      P.sel = null; P.botones = []; P.nuevas = []; P.pideAnillo = false;
+      if (J !== P || !P.activa) return;
+      P.mensaje = 'Enviando…'; pintar();
+      enviar(RED_J.link, { t: 'accion', accion });
+    } else {
+      P.mensaje = textoEspera(P.e, M.actor(P.e)); pintar();
+    }
+  }
+
+  function aviso(t) { ventana(`<div class="caja"><div>${esc(t)}</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`); }
+
   window.__juego = () => J; // para pruebas
-  ARTE.iniciar().then(() => { fondo(); portada(); });
+  window.__red = RED_J;
+  ARTE.iniciar().then(() => {
+    fondo(); portada();
+    if (/^[A-Z0-9]{5}$/i.test(location.hash.slice(1))) sala(); // enlace de invitación
+  });
 })();

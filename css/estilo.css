@@ -388,3 +388,26 @@ button.activo { outline: none; }
 .opciones-juego { width: 600px; display: grid; grid-template-columns: 1fr 1fr; }
 .opciones-juego h2, .opciones-juego button:first-of-type { grid-column: span 2; }
 .vertical .opciones-juego { display: flex; }
+
+/* ---------- En línea ---------- */
+input { user-select: text; -webkit-user-select: text; font-family: var(--texto); font-size: 20px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--oro2);
+  background: rgba(0,0,0,.5); color: var(--papel); min-height: 48px; touch-action: manipulation; }
+#codigoSala { width: 150px; text-transform: uppercase; letter-spacing: 4px; text-align: center; }
+.sala-caja { width: 520px; align-items: center; text-align: center; }
+.sala-caja > button { width: 100%; }
+.campo { display: flex; flex-direction: column; gap: 6px; width: 100%; font-size: 16px; color: #cdb987; text-align: left; }
+.o { color: #bfae86; font-size: 15px; }
+.codigo-grande { font-family: var(--titulos); font-size: 54px; letter-spacing: 10px; color: var(--oro); text-shadow: 0 0 18px rgba(255,212,94,.5); }
+.lista-sala { list-style: none; width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.lista-sala li { padding: 6px 12px; border-radius: 8px; background: rgba(255,255,255,.06); border: 1px solid rgba(201,162,75,.3); }
+.aviso-sala { position: absolute; left: 50%; transform: translateX(-50%); top: 52px; z-index: 3; padding: 4px 14px; border-radius: 10px; cursor: pointer;
+  background: rgba(20, 70, 90, .9); border: 1px solid var(--cian); font-size: 16px; white-space: nowrap; }
+.botones-portada { z-index: 1; }
+.portada .en-linea { animation: entrar .6s .5s ease both; }
+.vertical .botones-portada { flex-direction: column; width: 80%; }
+.vertical .botones-portada button { width: 100%; }
+.vertical .sala-caja { width: 560px; }
+.vertical input { font-size: 24px; min-height: 60px; }
+.vertical #codigoSala { width: 220px; }
+.vertical .aviso-sala { top: 64px; font-size: 19px; white-space: normal; width: 560px; text-align: center; }
+.vertical .portada .botones-portada .jugar { width: 100%; padding: 8px 20px; }
