@@ -27,21 +27,21 @@
   let audio = null;
 
   /* ---------- música y sonidos (desde el paquete propio o la carpeta audio/) ----------
-     En iPhone un elemento de audio solo suena si antes se reprodujo durante un toque:
-     por eso se usan elementos fijos (uno para la música y varios para los sonidos) que se
-     «desbloquean» en el primer toque y luego se reutilizan. */
+     La música y los sonidos se decodifican y suenan con Web Audio; la narración usa un <audio>. */
   const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], victoria: ['m_victoria'], derrota: ['m_derrota'] };
   const VOLUMEN = { menu: 0.45, comunidad: 0.3, victoria: 0.6, derrota: 0.6 };
   const audioUrl = k => ARTE.voz('audio/' + k + '.mp3');
-  const pista = new Audio();
-  pista.preload = 'auto';
-  let listaActual = null, deseada = null, pistas = [], indice = 0, fichaMusica = 0, ultimoSonido = 0, desbloqueado = false;
-  // Sonidos de cartas con Web Audio: en iPhone, reproducir otro elemento <audio> pausa la música.
-  let ctxAudio = null, cargandoSfx = false;
+  let listaActual = null, deseada = null, pistas = [], indice = 0, fichaMusica = 0, ultimoSonido = 0;
+  // Todo el audio (música y sonidos) va por Web Audio: en iPhone es lo único que suena de forma fiable.
+  let ctxAudio = null, cargandoSfx = false, estadoMusica = '', actual = null, bufMusica = null;
   const sfx = {};
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* */ }
   function contextoAudio() {
-    if (!ctxAudio) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; try { ctxAudio = new C(); } catch { return null; } }
+    if (!ctxAudio) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      try { ctxAudio = new C({ sampleRate: 24000 }); } catch { try { ctxAudio = new C(); } catch { return null; } }
+    }
     return ctxAudio;
   }
   async function cargarSfx() {
@@ -59,55 +59,66 @@
     } catch { /* sin sonidos */ } finally { cargandoSfx = false; }
   }
 
-  function fundir(a, hasta, ms, fin, ficha) {
-    const desde = a.volume, t0 = performance.now();
-    const paso = () => {
-      if (ficha !== fichaMusica) return;
-      const k = Math.min(1, (performance.now() - t0) / ms);
-      try { a.volume = Math.max(0, Math.min(1, desde + (hasta - desde) * k)); } catch { /* iPhone no permite cambiar el volumen */ }
-      if (k < 1) requestAnimationFrame(paso); else if (fin) fin();
-    };
-    requestAnimationFrame(paso);
+  async function bufferDe(k) {
+    const ctx = contextoAudio(), u = audioUrl(k);
+    if (!ctx || !u) return null;
+    if (bufMusica && bufMusica.u === u) return bufMusica.buf;
+    bufMusica = null;
+    const datos = await (await fetch(u)).arrayBuffer();
+    const buf = await new Promise((ok, mal) => ctx.decodeAudioData(datos, ok, mal));
+    bufMusica = { u, buf };
+    return buf;
   }
-  let estadoMusica = '';
-  function reproducir() {
-    pista.muted = false;
-    const p = pista.play();
-    if (p && p.then) p.then(() => { estadoMusica = ''; }, e => { estadoMusica = e && e.name || 'error'; });
+  function silenciar(p, ms) {
+    if (!p) return;
+    try {
+      const t = ctxAudio.currentTime;
+      p.g.gain.cancelScheduledValues(t); p.g.gain.setValueAtTime(p.g.gain.value, t); p.g.gain.linearRampToValueAtTime(0, t + ms / 1000);
+    } catch { /* */ }
+    p.fuente.onended = null;
+    setTimeout(() => { try { p.fuente.stop(); p.fuente.disconnect(); } catch { /* */ } }, ms + 80);
   }
-  pista.addEventListener('playing', () => { pista.muted = false; estadoMusica = ''; });
-  pista.addEventListener('error', () => { estadoMusica = 'error ' + (pista.error ? pista.error.code : '?'); });
   function apagarMusica(rapido) {
-    const ficha = ++fichaMusica;
-    if (!listaActual) { pista.pause(); return; }
-    listaActual = null;
-    fundir(pista, 0, rapido ? 300 : 900, () => pista.pause(), ficha);
+    ++fichaMusica; listaActual = null; estadoMusica = '';
+    silenciar(actual, rapido ? 300 : 900); actual = null;
   }
-  function tocarPista() {
-    const u = audioUrl(pistas[indice % pistas.length]);
-    if (!u) return;
-    if (pista.src !== u) pista.src = u;
-    pista.muted = false;
-    try { pista.volume = 0; } catch { /* */ }
-    reproducir();
-    fundir(pista, VOLUMEN[listaActual] || 0.4, 1200, null, fichaMusica);
+  async function tocarPista() {
+    const ficha = fichaMusica, lista = listaActual, k = pistas[indice % pistas.length], ctx = contextoAudio();
+    if (!ctx) { estadoMusica = 'sin Web Audio'; return; }
+    estadoMusica = 'cargando';
+    let buf;
+    try { buf = await bufferDe(k); } catch { if (ficha === fichaMusica) estadoMusica = 'no se pudo decodificar'; return; }
+    if (ficha !== fichaMusica || !buf) return;
+    const f = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime;
+    f.buffer = buf; f.connect(g); g.connect(ctx.destination);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(VOLUMEN[lista] || 0.4, t + 1.2);
+    const mia = { fuente: f, g };
+    f.onended = () => {
+      if (actual !== mia) return;
+      actual = null;
+      if (lista === 'victoria' || lista === 'derrota') { listaActual = null; return; }
+      if (ficha !== fichaMusica) return;
+      indice++; tocarPista();
+    };
+    f.start(0);
+    actual = mia; estadoMusica = '';
+    (window.__musica = window.__musica || []).push(k);
   }
   function poner(lista) {
     deseada = lista;
     if (!ajustes.musica || !lista) { apagarMusica(); return; }
-    if (listaActual === lista) { if (pista.paused || pista.muted) reproducir(); return; }
+    if (listaActual === lista) return;
     const ps = LISTAS[lista].filter(audioUrl);
     if (!ps.length) { apagarMusica(); return; }
-    ++fichaMusica;
-    pista.pause();
+    ++fichaMusica; silenciar(actual, 400); actual = null;
     listaActual = lista; pistas = ps; indice = Math.floor(Math.random() * ps.length);
     tocarPista();
   }
-  pista.addEventListener('ended', () => {
-    if (listaActual === 'victoria' || listaActual === 'derrota') { listaActual = null; return; }
-    if (!listaActual) return;
-    indice++; tocarPista();
-  });
+  function textoMusica() {
+    if (!ajustes.musica || !listaActual) return '';
+    const e = estadoMusica || (ctxAudio && ctxAudio.state !== 'running' ? 'audio ' + ctxAudio.state : '');
+    return e ? ' (' + e + ')' : '';
+  }
   function sonido() {
     if (!ajustes.sonidos) return;
     const ahora = performance.now();
@@ -125,7 +136,7 @@
     fuente.start(0);
     window.__sfx = (window.__sfx || 0) + 1;
   }
-  // Primer toque: desbloquea todos los elementos de audio y retoma la música pendiente.
+  // Primer toque: activa el audio y retoma la música pendiente.
   function alTocar() {
     const ctx = contextoAudio();
     if (ctx && ctx.state !== 'running') {
@@ -133,10 +144,9 @@
       try { const b = ctx.createBuffer(1, 1, 22050), f = ctx.createBufferSource(); f.buffer = b; f.connect(ctx.destination); f.start(0); } catch { /* */ }
     }
     cargarSfx();
-    desbloqueado = true;
-    if (ajustes.musica && listaActual && (pista.paused || pista.muted)) reproducir();
-    else if (ajustes.musica && !listaActual && deseada && deseada !== 'victoria' && deseada !== 'derrota' && !audio) poner(deseada);
+    if (ajustes.musica && !listaActual && deseada && deseada !== 'victoria' && deseada !== 'derrota' && !audio) poner(deseada);
   }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctxAudio && ctxAudio.state !== 'running') ctxAudio.resume().catch(() => {}); });
   ['pointerup', 'touchend', 'click'].forEach(t => document.addEventListener(t, alTocar, true));
 
   /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
@@ -1413,7 +1423,7 @@
       <button class="sec" data-act="capitulo">Reglas del capítulo</button>
       ${RED_J.rol ? '' : `<button class="sec" data-act="prueba">Modo prueba: ${J.prueba ? 'sí' : 'no'}</button>`}
       <button class="sec" data-act="velocidad">Ritmo: ${ajustes.velocidad}</button>
-      <button class="sec" data-act="musica">Música: ${ajustes.musica ? 'sí' : 'no'}${ajustes.musica && listaActual ? (estadoMusica ? ' (' + estadoMusica + ')' : pista.paused ? ' (en pausa)' : '') : ''}</button>
+      <button class="sec" data-act="musica">Música: ${ajustes.musica ? 'sí' : 'no'}${textoMusica()}</button>
       <button class="sec" data-act="sonidos">Sonidos: ${ajustes.sonidos ? 'sí' : 'no'}</button>
       <button class="sec" data-act="registro">Registro</button>
       <button class="sec" data-act="reglas">Reglas generales</button>
