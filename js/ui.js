@@ -29,7 +29,8 @@
   /* ---------- música y sonidos (desde el paquete propio o la carpeta audio/) ----------
      La música y los sonidos se decodifican y suenan con Web Audio; la narración usa un <audio>. */
   const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], victoria: ['m_victoria'], derrota: ['m_derrota'] };
-  const VOLUMEN = { menu: 0.45, comunidad: 0.3, victoria: 0.6, derrota: 0.6 };
+  // Ganancia por pista (igualada según el volumen medio de cada archivo)
+  const GANANCIA = { m_menu: 0.85, m_comunidad1: 1, m_comunidad2: 0.75, m_comunidad3: 0.85, m_victoria: 0.5, m_derrota: 0.6 };
   const audioUrl = k => ARTE.voz('audio/' + k + '.mp3');
   let listaActual = null, deseada = null, pistas = [], indice = 0, fichaMusica = 0, ultimoSonido = 0;
   // Todo el audio (música y sonidos) va por Web Audio: en iPhone es lo único que suena de forma fiable.
@@ -97,7 +98,7 @@
     if (ficha !== fichaMusica || !buf) return;
     const f = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime;
     f.buffer = buf; f.connect(g); g.connect(ctx.destination);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(VOLUMEN[lista] || 0.4, t + 1.2);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(GANANCIA[k] || 0.7, t + 1.2);
     const mia = { fuente: f, g };
     f.onended = () => {
       if (actual !== mia) return;
@@ -531,7 +532,7 @@
           <div><b>Evento:</b> ${evento}</div>${regalos ? `<div><b>Regalos:</b> ${regalos}</div>` : ''}</div>${avance}</div>
         </div>
       </div>
-      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad()} de 167). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
+      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad()} de 166). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
       <div class="capitulos-num">${CAPITULOS.map(k => `<button class="num ${k.n === c.n ? 'sel' : ''} ${ajustes.superados.includes(k.n) ? 'ok' : ''} ${ajustes.progreso[k.n] ? 'curso' : ''}" data-act="cap:${k.n}">${k.n}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>
@@ -1438,6 +1439,14 @@
     efectos.className = 'derrota';
     const llamas = Array.from({ length: vertical ? 14 : 22 }, (_, i) =>
       `<i style="left:${(i + 0.5) * (100 / (vertical ? 14 : 22))}%;animation-delay:${(i * 137) % 900}ms;animation-duration:${900 + (i * 211) % 700}ms;height:${90 + (i * 53) % 110}px"></i>`).join('');
+    if (ARTE.tiene('fx_ojo') && ARTE.tiene('fx_fuego')) {
+      // Videos propios (paquete): espiral de fuego de fondo y el Ojo sobre la torre
+      efectos.innerHTML = `<div class="rojo"></div>
+        <video class="fx-fuego" src="${ARTE.url('fx_fuego')}" autoplay muted loop playsinline></video>
+        <video class="fx-ojo" src="${ARTE.url('fx_ojo')}" autoplay muted loop playsinline></video>`;
+      efectos.querySelectorAll('video').forEach(v => { v.muted = true; const r = v.play(); if (r && r.catch) r.catch(() => {}); });
+      return;
+    }
     efectos.innerHTML = `<div class="rojo"></div>
       <svg class="ojo" viewBox="0 0 400 220" aria-hidden="true">
         <defs>
@@ -1822,6 +1831,7 @@
   function aviso(t) { ventana(`<div class="caja"><div>${esc(t)}</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`); }
 
   window.__juego = () => J; // para pruebas
+  window.__derrota = () => derrotaVisual(); // para pruebas
   window.__red = RED_J;
   ARTE.iniciar().then(() => {
     fondo(); portada();

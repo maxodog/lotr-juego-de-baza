@@ -424,3 +424,13 @@ input { user-select: text; -webkit-user-select: text; font-family: var(--texto);
 .libro.viene-izq { animation: libroIzq .32s ease both; }
 @keyframes libroDer { from { transform: translateX(60px); opacity: .2; } to { transform: none; opacity: 1; } }
 @keyframes libroIzq { from { transform: translateX(-60px); opacity: .2; } to { transform: none; opacity: 1; } }
+
+/* Derrota con videos propios */
+#efectos .fx-fuego { position: absolute; left: 50%; top: 50%; width: 1000px; height: 1000px; margin: -500px 0 0 -500px; object-fit: cover; mix-blend-mode: screen; opacity: 0;
+  -webkit-mask-image: radial-gradient(circle, #000 30%, transparent 70%); mask-image: radial-gradient(circle, #000 30%, transparent 70%); animation: fxFuego 1.6s ease forwards; }
+#efectos .fx-ojo { position: absolute; top: 0; width: 900px; height: 376px; left: calc(50% - 270px); object-fit: cover; mix-blend-mode: screen; opacity: 0;
+  -webkit-mask-image: radial-gradient(ellipse 40% 62% at 30% 40%, #000 45%, transparent 100%); mask-image: radial-gradient(ellipse 40% 62% at 30% 40%, #000 45%, transparent 100%); animation: fxEntra 1.2s .3s ease forwards; }
+@keyframes fxEntra { to { opacity: .95; } }
+@keyframes fxFuego { to { opacity: .6; } }
+.vertical #efectos .fx-fuego { width: 1300px; height: 1300px; margin: -650px 0 0 -650px; }
+.vertical #efectos .fx-ojo { width: 760px; height: 318px; left: calc(50% - 228px); top: 20px; }

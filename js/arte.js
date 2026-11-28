@@ -8,7 +8,7 @@
   let paquete = {};           // clave -> URL temporal
   const cache = {};
 
-  const ext = k => (k === 'estrella' || k === 'portada' || k.startsWith('anillo')) ? 'png' : 'jpg';
+  const ext = k => k.startsWith('fx_') ? 'mp4' : (k === 'estrella' || k === 'portada' || k.startsWith('anillo')) ? 'png' : 'jpg';
 
   /* ---------- cartas genéricas ---------- */
   const COLOR = { H: '#b8892b', M: '#5f7fa8', F: '#3f7d3a', S: '#8e2f2a', R: '#c9a21e', V: '#2f7f8f', B: '#a3321c' };
@@ -116,7 +116,7 @@
     for (const k in blobs) paquete[k] = URL.createObjectURL(blobs[k]);
   }
   function aBlob(dato) {
-    const m = /^data:(image\/jpeg|image\/png|audio\/mpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dato);
+    const m = /^data:(image\/jpeg|image\/png|audio\/mpeg|video\/mp4);base64,([A-Za-z0-9+/=]+)$/.exec(dato);
     if (!m) throw new Error('Contenido no válido');
     const bin = atob(m[2]), bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -158,7 +158,7 @@
     enCarpeta: () => carpeta,
     conPaquete: () => Object.keys(paquete).length > 0,
     cantidad: () => Object.keys(paquete).length,
-    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 's_carta1'].some(k => !paquete[k]),
+    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 'fx_ojo'].some(k => !paquete[k]),
     tiene: k => !!paquete[k] || carpeta,
     url(k) {
       if (paquete[k]) return paquete[k];
