@@ -272,7 +272,7 @@ button.activo { outline: none; }
 .vertical .titulo span { font-size: 28px; white-space: nowrap; }
 .vertical .titulo small { font-size: 18px; }
 .vertical .selector { top: 96px; left: 10px; right: 10px; height: auto; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.vertical .libro { width: 400px; height: 286px; order: 1; }
+.vertical .libro { width: 600px; height: 429px; order: 1; }
 .vertical .flecha { order: 0; min-height: 286px; width: 60px; font-size: 52px; }
 .vertical .flecha:last-of-type { order: 2; }
 .vertical .ficha { order: 3; flex: none; width: 600px; height: auto; max-height: 250px; padding: 8px 16px; }
@@ -411,3 +411,16 @@ input { user-select: text; -webkit-user-select: text; font-family: var(--texto);
 .vertical #codigoSala { width: 220px; }
 .vertical .aviso-sala { top: 64px; font-size: 19px; white-space: normal; width: 560px; text-align: center; }
 .vertical .portada .botones-portada .jugar { width: 100%; padding: 8px 20px; }
+
+/* Mazo del reparto */
+.mazo-reparto { position: absolute; z-index: 29; pointer-events: none; --grosor: 6; animation: entrar .25s ease both; }
+.mazo-reparto img { position: relative; width: 100%; height: 100%; border-radius: 7px; display: block;
+  box-shadow: 1px 1px 0 #3a2a12, 2px 2px 0 #1c140a, 3px 3px 0 #3a2a12, 4px 4px 0 #1c140a, 5px 5px 0 #3a2a12, 6px 6px 0 #1c140a, 0 12px 22px rgba(0,0,0,.7); }
+.mazo-reparto b { position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%); font: 700 18px 'Cinzel', Georgia, serif; color: var(--oro, #e8c872); text-shadow: 0 2px 4px #000; }
+
+/* Menú: deslizar la carta para cambiar de capítulo */
+.libro { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.libro.viene-der { animation: libroDer .32s ease both; }
+.libro.viene-izq { animation: libroIzq .32s ease both; }
+@keyframes libroDer { from { transform: translateX(60px); opacity: .2; } to { transform: none; opacity: 1; } }
+@keyframes libroIzq { from { transform: translateX(-60px); opacity: .2; } to { transform: none; opacity: 1; } }

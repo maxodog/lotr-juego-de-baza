@@ -159,6 +159,7 @@
 
   /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
   let escala = 1, vertical = false, ancho = 1280, alto = 620;
+  let dirMenu = 0, ultimoDeslizar = 0; // cambio de capítulo en el menú: sentido de la animación y último deslizamiento
   let redibujar = () => {};
   function ajustarEscala() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -466,6 +467,16 @@
       </div>`;
   }
 
+  /* Vertical: la carta del capítulo ocupa todo el ancho si cabe sobre los números; si no, se reduce. */
+  function ajustarLibro() {
+    if (!vertical) return;
+    const l = vista.querySelector('.libro'), f = vista.querySelector('.ficha'), n = vista.querySelector('.capitulos-num'), sel = vista.querySelector('.selector');
+    if (!l || !f || !n || !sel) return;
+    const libre = n.offsetTop - sel.offsetTop - f.offsetHeight - 26;
+    const h = Math.max(286, Math.min(429, libre));
+    l.style.height = h + 'px'; l.style.width = Math.round(h * 1.4) + 'px';
+  }
+
   function menu() {
     if (J) J.activa = false;
     J = null;
@@ -476,11 +487,16 @@
     const c = CAPITULOS[ajustes.capitulo - 1];
     const pr = ajustes.progreso[c.n];
     manejadores = {
-      cap: n => { ajustes.capitulo = Math.max(1, Math.min(18, +n)); guardarAjustes(); menu(); },
+      cap: n => {
+        const nuevo = Math.max(1, Math.min(18, +n));
+        if (nuevo === ajustes.capitulo) return;
+        dirMenu = nuevo > ajustes.capitulo ? 1 : -1;
+        ajustes.capitulo = nuevo; guardarAjustes(); menu();
+      },
       jug: n => { ajustes.jugadores = +n; guardarAjustes(); menu(); },
       vel: v => { ajustes.velocidad = v; guardarAjustes(); menu(); },
       fin: () => { ajustes.finAnticipado = !ajustes.finAnticipado; guardarAjustes(); menu(); },
-      comenzar: () => comenzarCapitulo(false),
+      comenzar: () => { if (performance.now() - ultimoDeslizar > 500) comenzarCapitulo(false); },
       reiniciar: () => { delete ajustes.progreso[c.n]; guardarAjustes(); menu(); },
       reglas: () => reglas(),
       cargar: () => elegirPaquete(),
@@ -504,9 +520,7 @@
       <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
       <div class="titulo"><span>La Comunidad del Anillo</span><small>Juego de bazas cooperativo</small></div>
       <div class="selector">
-        <button class="flecha" data-act="cap:${c.n - 1}" ${c.n === 1 ? 'disabled' : ''} aria-label="Anterior">‹</button>
-        <div class="libro zoomable" data-z="libro:${c.n}" data-act="comenzar"><img src="${ARTE.url('libro' + c.n)}" alt=""></div>
-        <button class="flecha" data-act="cap:${c.n + 1}" ${c.n === 18 ? 'disabled' : ''} aria-label="Siguiente">›</button>
+        <div class="libro zoomable ${dirMenu > 0 ? 'viene-der' : dirMenu < 0 ? 'viene-izq' : ''}" data-z="libro:${c.n}" data-act="comenzar"><img src="${ARTE.url('libro' + c.n)}" alt=""></div>
         <div class="ficha">
           <div class="cap-num">Capítulo ${c.n}${ajustes.superados.includes(c.n) ? ' <span class="sello">★ Superado</span>' : ''}</div>
           <h2>${c.titulo}</h2>
@@ -530,6 +544,20 @@
             : (ARTE.enCarpeta() ? '' : '<button class="sec" data-act="cargar">Cargar mis cartas</button>')}
         </div>
       </div>`;
+    dirMenu = 0;
+    // Deslizar la carta a los lados cambia de capítulo
+    const libro = vista.querySelector('.libro');
+    let sx = 0, sy = 0, activo = false;
+    libro.addEventListener('pointerdown', ev => { sx = ev.clientX; sy = ev.clientY; activo = true; });
+    libro.addEventListener('pointercancel', () => { activo = false; });
+    libro.addEventListener('pointerup', ev => {
+      if (!activo) return;
+      activo = false;
+      const dx = (ev.clientX - sx) / escala, dy = (ev.clientY - sy) / escala;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) { ultimoDeslizar = performance.now(); manejadores.cap(c.n + (dx < 0 ? 1 : -1)); }
+    });
+    ajustarLibro();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarLibro);
   }
 
   /* ---------- cartas propias ---------- */
@@ -689,19 +717,32 @@
     P.repartiendo = true;
     pintar();
     const e = P.e;
-    const mazo = vertical ? { x: 310 - 45, y: Math.round(alto * 0.36), w: 90, h: 126 } : { x: 640 - 40, y: 250, w: 80, h: 112 };
+    const mazo = vertical ? { x: 310 - 45, y: Math.round(alto * 0.53), w: 90, h: 126 } : { x: 640 - 40, y: 372, w: 80, h: 112 };
     const vueltas = Math.max(...e.manos.map(m => m.length));
     const destinos = Array.from({ length: e.n }, (_, k) => (P.e.portador + 1 + k) % e.n);
-    const total = vueltas * e.n;
-    const cada = Math.max(28, Math.min(70, 1600 / total));
+    const total = e.manos.reduce((t, m) => t + m.length, 0);
+    const cada = J && J.atrasado ? 40 : 1000 / 6; // unas 30 cartas cada 5 segundos
+    // Mazo visible en el centro de la mesa que se va vaciando
+    const pila = document.createElement('div');
+    pila.className = 'mazo-reparto';
+    pila.style.cssText = `left:${mazo.x}px;top:${mazo.y}px;width:${mazo.w}px;height:${mazo.h}px`;
+    pila.innerHTML = `<img src="${ARTE.url('dorso')}" alt=""><b>${total}</b>`;
+    escena.appendChild(pila);
+    const cuenta = pila.querySelector('b');
     const vuelos = [];
-    let k = 0;
-    for (let v = 0; v < vueltas; v++) for (const p of destinos) {
-      if (v >= e.manos[p].length) continue;
-      const hasta = p === YO ? { x: (vertical ? 310 : 640) - 45, y: alto - (vertical ? 240 : 140), w: 90, h: 126 } : origenJugador(p);
-      vuelos.push(espera(k++ * cada).then(() => P.activa && volar('dorso', mazo, hasta, { ms: 380, desvanecer: true, girar: (Math.random() - 0.5) * 30 })));
-    }
-    await Promise.all(vuelos);
+    let resto = total;
+    try {
+      for (let v = 0; v < vueltas; v++) for (const p of destinos) {
+        if (v >= e.manos[p].length) continue;
+        if (!P.activa) break;
+        const hasta = p === YO ? { x: (vertical ? 310 : 640) - 45, y: alto - (vertical ? 240 : 140), w: 90, h: 126 } : origenJugador(p);
+        cuenta.textContent = --resto;
+        pila.style.setProperty('--grosor', Math.min(6, Math.ceil(resto / 8)));
+        vuelos.push(volar('dorso', mazo, hasta, { ms: 380, desvanecer: true, girar: (Math.random() - 0.5) * 30 }));
+        await espera(cada);
+      }
+      await Promise.all(vuelos);
+    } finally { pila.remove(); }
     P.repartiendo = false;
     P.reparto = true;
     pintar();
@@ -1120,7 +1161,7 @@
         break;
       }
       case 'elegir':
-        mensaje = J.sel ? '' : 'Toca tu personaje (★ = obligatorio).';
+        mensaje = J.sel ? '' : 'Elige tu personaje (★ = obligatorio).';
         if (J.sel) botones = `<button data-act="confirmar">Elegir a ${PERSONAJES[J.sel].nombre}</button>`;
         break;
       case 'dar':
