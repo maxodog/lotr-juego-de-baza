@@ -40,7 +40,7 @@
     if (!ctxAudio) {
       const C = window.AudioContext || window.webkitAudioContext;
       if (!C) return null;
-      try { ctxAudio = new C({ sampleRate: 24000 }); } catch { try { ctxAudio = new C(); } catch { return null; } }
+      try { ctxAudio = new C(); } catch { return null; }
     }
     return ctxAudio;
   }
