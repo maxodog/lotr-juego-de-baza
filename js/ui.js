@@ -15,7 +15,7 @@
     leer() { try { return JSON.parse(localStorage.getItem('lotr-bazas')) || {}; } catch { return {}; } },
     guardar(d) { try { localStorage.setItem('lotr-bazas', JSON.stringify(d)); } catch { /* sin almacenamiento */ } }
   };
-  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Normal', voz: true, superados: [], progreso: {}, ...memoria.leer() };
+  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Normal', voz: true, musica: true, sonidos: true, superados: [], progreso: {}, ...memoria.leer() };
   // Nombres anteriores del ritmo: el antiguo «Lenta» es el nuevo «Normal».
   ajustes.velocidad = { Lenta: 'Normal', Normal: 'Rápido', 'Rápida': 'Rápido' }[ajustes.velocidad] || ajustes.velocidad;
   if (!VELOCIDADES[ajustes.velocidad]) ajustes.velocidad = 'Normal';
@@ -25,6 +25,67 @@
   let J = null;          // partida en curso
   let manejadores = {};  // acciones de los botones visibles
   let audio = null;
+
+  /* ---------- música y sonidos (desde el paquete propio o la carpeta audio/) ---------- */
+  const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], victoria: ['m_victoria'] };
+  const VOLUMEN = { menu: 0.45, comunidad: 0.3, victoria: 0.6 };
+  let musica = null, listaActual = null, deseada = null, ultimoSonido = 0;
+  const audioUrl = k => ARTE.voz('audio/' + k + '.mp3');
+  function fundir(a, hasta, ms, fin) {
+    const desde = a.volume, t0 = performance.now();
+    const paso = () => {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      try { a.volume = Math.max(0, Math.min(1, desde + (hasta - desde) * k)); } catch { /* iOS no permite volumen */ }
+      if (k < 1) requestAnimationFrame(paso); else if (fin) fin();
+    };
+    requestAnimationFrame(paso);
+  }
+  function apagarMusica(rapido) {
+    if (!musica) return;
+    const a = musica;
+    musica = null; listaActual = null;
+    fundir(a, 0, rapido ? 300 : 900, () => a.pause());
+  }
+  function poner(lista) {
+    deseada = lista;
+    if (!ajustes.musica || !lista) { apagarMusica(); return; }
+    if (listaActual === lista && musica) { if (musica.paused) musica.play().catch(() => {}); return; }
+    apagarMusica(true);
+    const pistas = LISTAS[lista].filter(audioUrl);
+    if (!pistas.length) return;
+    let i = Math.floor(Math.random() * pistas.length);
+    const a = new Audio();
+    musica = a; listaActual = lista;
+    a.volume = 0;
+    const tocar = () => {
+      a.src = audioUrl(pistas[i % pistas.length]);
+      a.play().catch(() => {});
+      fundir(a, VOLUMEN[lista], 1200);
+    };
+    a.onended = () => {
+      if (musica !== a) return;
+      if (lista === 'victoria') { musica = null; listaActual = null; return; }
+      i++; tocar();
+    };
+    tocar();
+  }
+  function sonido() {
+    if (!ajustes.sonidos) return;
+    const ahora = performance.now();
+    if (ahora - ultimoSonido < 70) return;
+    ultimoSonido = ahora;
+    const u = audioUrl('s_carta' + (1 + Math.floor(Math.random() * 3)));
+    if (!u) return;
+    const a = new Audio(u);
+    a.volume = 0.8;
+    a.play().catch(() => {});
+  }
+  // Los navegadores no reproducen audio hasta el primer toque: se reintenta en cada toque.
+  document.addEventListener('pointerdown', () => {
+    if (!ajustes.musica) return;
+    if (musica && musica.paused) musica.play().catch(() => {});
+    else if (!musica && deseada && deseada !== 'victoria' && !audio) poner(deseada);
+  }, true);
 
   /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
   let escala = 1, vertical = false, ancho = 1280, alto = 620;
@@ -132,6 +193,7 @@
 
   function volar(img, desde, hasta, { ms = ritmo(), desvanecer = false, girar = 0 } = {}) {
     if (!desde || !hasta || !escena.animate) return Promise.resolve();
+    sonido();
     const el = document.createElement('div');
     el.className = 'volando';
     el.style.cssText = `left:${desde.x}px;top:${desde.y}px;width:${desde.w}px;height:${desde.h}px`;
@@ -314,9 +376,11 @@
     J = null;
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
     redibujar = () => { if (modal.classList.contains('oculto')) portada(); };
-    manejadores = { jugar: () => menu() };
+    manejadores = { jugar: () => menu(), musica: () => { alternarMusica(); portada(); } };
+    poner('menu');
     vista.innerHTML = `
       <div class="portada">
+        <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
         <div class="anillo-portada"><img src="${ARTE.url('anillo_si')}" alt=""></div>
         <h1>El Señor de los Anillos<small>Juego de bazas</small></h1>
         <div class="juegos">${JUEGOS.map((g, i) => `
@@ -334,6 +398,7 @@
     J = null;
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
     redibujar = () => { if (modal.classList.contains('oculto')) menu(); };
+    poner('menu');
     const c = CAPITULOS[ajustes.capitulo - 1];
     const pr = ajustes.progreso[c.n];
     manejadores = {
@@ -345,6 +410,7 @@
       reiniciar: () => { delete ajustes.progreso[c.n]; guardarAjustes(); menu(); },
       reglas: () => reglas(),
       cargar: () => elegirPaquete(),
+      musica: () => { alternarMusica(); menu(); },
       portada: () => portada(),
       quitar: async () => { await ARTE.quitar(); fondo(); menu(); }
     };
@@ -359,6 +425,7 @@
     const avance = pr ? `<div class="avance">En curso: ronda ${pr.rondas + 1}${c.larga ? ` · completados ${M.requeridos(c).filter(x => pr.completados.includes(x)).length}/${M.requeridos(c).length}` : ''}${c.evento === 'moria' ? ` · eventos ${pr.eventos.length}/4` : ''}${c.grupos ? ` · grupos ${pr.grupos.length}/2` : ''}</div>` : '';
     vista.innerHTML = `
       <button class="sec volver-portada" data-act="portada" aria-label="Portada">‹ Inicio</button>
+      <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
       <div class="titulo"><span>La Comunidad del Anillo</span><small>Juego de bazas cooperativo</small></div>
       <div class="selector">
         <button class="flecha" data-act="cap:${c.n - 1}" ${c.n === 1 ? 'disabled' : ''} aria-label="Anterior">‹</button>
@@ -372,7 +439,7 @@
           <div><b>Evento:</b> ${evento}</div>${regalos ? `<div><b>Regalos:</b> ${regalos}</div>` : ''}</div>${avance}</div>
         </div>
       </div>
-      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad()} de 165). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
+      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad()} de 173). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
       <div class="capitulos-num">${CAPITULOS.map(k => `<button class="num ${k.n === c.n ? 'sel' : ''} ${ajustes.superados.includes(k.n) ? 'ok' : ''} ${ajustes.progreso[k.n] ? 'curso' : ''}" data-act="cap:${k.n}">${k.n}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>
@@ -457,12 +524,14 @@
     anotar(`— Capítulo ${e.capitulo}${cap.larga || cap.grupos ? `, ronda ${ronda}` : ''}${e.evento && EVENTOS[e.evento] ? ` · ${EVENTOS[e.evento].nombre}` : ''} —`);
     if (e.perdidas.length) anotar(`Carta${e.perdidas.length > 1 ? 's' : ''} perdida${e.perdidas.length > 1 ? 's' : ''}: ${e.perdidas.map(nombreCarta).join(', ')}.`);
     if (e.evento !== 'espejo') anotar(`${nombre(e.portador)} ${e.portador === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
-    const jugar = () => { redibujar = pintar; pintar(); bucle(J); };
+    const jugar = () => { redibujar = pintar; poner('comunidad'); pintar(); bucle(J); };
     if (ronda === 1) relato(jugar); else jugar();
   }
 
   function relato(seguir) {
     const cap = CAPITULOS[J.e.capitulo - 1];
+    // Con narración disponible y activada, Continuar espera a que termine.
+    const bloqueado = () => !!(cap.voz && ARTE.voz(cap.voz) && ajustes.voz && !vozFin);
     const P = J;
     vista.innerHTML = '';
     let traducido = false;
@@ -479,7 +548,8 @@
           ${hayCarta ? '<div class="nota">Toca la carta para ver el resumen en español.</div>' : ''}
           <div class="aviso">${avisoVoz(cap)}</div>
           ${ARTE.voz(cap.voz) ? `<div class="fila"><button class="sec" data-act="voz">▶ Escuchar</button><button class="sec" data-act="silencio">${ajustes.voz ? '🔇 Silenciar' : '🔊 Activar voz'}</button></div>` : ''}
-          <button data-act="seguir" class="grande">Continuar</button>
+          <button data-act="seguir" class="grande" ${bloqueado() ? 'disabled' : ''}>Continuar</button>
+          ${bloqueado() ? '<div class="nota espera-voz">Continuar se habilita al terminar la narración.</div>' : ''}
         </div>
       </div>`);
     };
@@ -492,13 +562,20 @@
     P.enRelato = true;
     redibujar = () => { if (P.enRelato) dibujar(); };
     estadoVoz = '';
-    avisar = () => { const el = modal.querySelector('.aviso'); if (el && P.enRelato) el.textContent = avisoVoz(cap); };
-    if (ajustes.voz && cap.voz) narrar(cap);
+    vozFin = false;
+    avisar = () => {
+      if (!P.enRelato) return;
+      const el = modal.querySelector('.aviso'); if (el) el.textContent = avisoVoz(cap);
+      const b = modal.querySelector('[data-act="seguir"]');
+      if (b && b.disabled && !bloqueado()) { b.disabled = false; const n = modal.querySelector('.espera-voz'); if (n) n.remove(); }
+    };
+    const narra = ajustes.voz && cap.voz && ARTE.voz(cap.voz);
+    if (narra) { apagarMusica(); narrar(cap); } else poner('comunidad');
     dibujar();
   }
 
   /* Narración: un solo elemento de audio y aviso visible si algo falla. */
-  let estadoVoz = '', avisar = () => {};
+  let estadoVoz = '', avisar = () => {}, vozFin = false;
   function avisoVoz(cap) {
     if (!cap.voz) return '';
     if (!ARTE.voz(cap.voz)) return 'Sin narración: carga mis-cartas.json en el menú.';
@@ -513,10 +590,14 @@
     const estado = t => { if (audio === a) { estadoVoz = t; avisar(); } };
     a.preload = 'auto';
     a.onplaying = () => estado('🔊 Reproduciendo narración. Si no la oyes, revisa el volumen multimedia y el modo silencio.');
-    a.onended = () => estado('');
-    a.onerror = () => estado(`No se pudo abrir el audio (error ${a.error ? a.error.code : '?'}).`);
+    vozFin = false;
+    a.onended = () => { vozFin = true; estado(''); };
+    a.onerror = () => { vozFin = true; estado(`No se pudo abrir el audio (error ${a.error ? a.error.code : '?'}).`); };
     a.src = ruta;
-    a.play().catch(err => estado(err.name === 'NotAllowedError' ? 'El navegador bloqueó el audio: toca «Escuchar».' : `No se pudo reproducir el audio (${err.name}).`));
+    a.play().catch(err => {
+      if (err.name !== 'NotAllowedError') vozFin = true;
+      estado(err.name === 'NotAllowedError' ? 'El navegador bloqueó el audio: toca «Escuchar».' : `No se pudo reproducir el audio (${err.name}).`);
+    });
   }
   function detenerVoz() { if (audio) { audio.pause(); audio = null; } estadoVoz = ''; }
 
@@ -745,7 +826,7 @@
     } else if (cap.larga || cap.grupos) ajustes.progreso[e.capitulo] = pr;
     guardarAjustes();
     pintar();
-    if (r.victoria) confeti(r.capituloGanado ? 260 : 150); else derrotaVisual();
+    if (r.victoria) { confeti(r.capituloGanado ? 260 : 150); poner('victoria'); } else { derrotaVisual(); apagarMusica(); }
     const filas = e.personajes.map((id, p) => {
       const ok = r.cumplidos[p];
       const marca = r.mithril === p ? '<span class="estado hecho">✔ Cota de Mithril</span>'
@@ -1084,6 +1165,7 @@
       ? [mano.slice(0, Math.ceil(mano.length / 2)), mano.slice(Math.ceil(mano.length / 2))] : [mano];
     const [anchoMano, anchoCarta, pasoMax] = vertical ? [608, 100, 106] : [920, 104, 108];
     const reparto = J.reparto; J.reparto = false;
+    if (reparto) [0, 140, 300].forEach(t => setTimeout(sonido, t));
     let k = 0;
     const manoHtml = filas.map((fila, f) => {
       const paso = Math.min(pasoMax, (anchoMano - anchoCarta) / Math.max(1, fila.length - 1));
@@ -1232,6 +1314,8 @@
       <button class="sec" data-act="capitulo">Reglas del capítulo</button>
       <button class="sec" data-act="prueba">Modo prueba: ${J.prueba ? 'sí' : 'no'}</button>
       <button class="sec" data-act="velocidad">Ritmo: ${ajustes.velocidad}</button>
+      <button class="sec" data-act="musica">Música: ${ajustes.musica ? 'sí' : 'no'}</button>
+      <button class="sec" data-act="sonidos">Sonidos: ${ajustes.sonidos ? 'sí' : 'no'}</button>
       <button class="sec" data-act="registro">Registro</button>
       <button class="sec" data-act="reglas">Reglas generales</button>
       ${document.documentElement.requestFullscreen ? '<button class="sec" data-act="pantalla">Pantalla completa</button>' : ''}
@@ -1243,6 +1327,8 @@
       const v = Object.keys(VELOCIDADES);
       ajustes.velocidad = v[(v.indexOf(ajustes.velocidad) + 1) % v.length]; guardarAjustes(); opciones();
     });
+    m.musica = luego(() => { alternarMusica(); opciones(); });
+    m.sonidos = luego(() => { ajustes.sonidos = !ajustes.sonidos; guardarAjustes(); opciones(); });
     m.capitulo = luego(reglasCapitulo);
     m.registro = luego(() => registro());
     m.reglas = luego(reglas);
@@ -1251,6 +1337,12 @@
       else document.documentElement.requestFullscreen().catch(() => {});
     });
     m.menu = luego(confirmarSalida);
+  }
+
+  function alternarMusica() {
+    ajustes.musica = !ajustes.musica;
+    guardarAjustes();
+    if (ajustes.musica) { const l = deseada; deseada = null; poner(l); } else apagarMusica();
   }
 
   function confirmarSalida() {

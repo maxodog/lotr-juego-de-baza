@@ -157,7 +157,7 @@
     enCarpeta: () => carpeta,
     conPaquete: () => Object.keys(paquete).length > 0,
     cantidad: () => Object.keys(paquete).length,
-    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada'].some(k => !paquete[k]),
+    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 'm_menu', 's_carta1'].some(k => !paquete[k]),
     tiene: k => !!paquete[k] || carpeta,
     url(k) {
       if (paquete[k]) return paquete[k];
