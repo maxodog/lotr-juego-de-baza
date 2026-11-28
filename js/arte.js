@@ -1,0 +1,148 @@
+/* Origen de las imágenes y la voz, en este orden:
+   1) paquete personal cargado en este dispositivo (queda solo aquí),
+   2) carpetas img/ y audio/ junto al juego (copia local),
+   3) cartas genéricas dibujadas por código. */
+(function () {
+  const { PALOS, PERSONAJES, CAPITULOS } = DATOS;
+  let carpeta = false;
+  let paquete = {};           // clave -> URL temporal
+  const cache = {};
+
+  const ext = k => (k === 'estrella' || k.startsWith('anillo')) ? 'png' : 'jpg';
+
+  /* ---------- cartas genéricas ---------- */
+  const COLOR = { H: '#b8892b', M: '#5f7fa8', F: '#3f7d3a', S: '#8e2f2a', R: '#c9a21e' };
+  const SIMBOLO = { H: '◠', M: '▲', F: '♣', S: '◉', R: '◯' };
+  const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+  function lineas(texto, largo) {
+    const out = [''];
+    for (const p of texto.split(' ')) {
+      const i = out.length - 1;
+      if ((out[i] + ' ' + p).trim().length > largo && out[i]) out.push(p);
+      else out[i] = (out[i] + ' ' + p).trim();
+    }
+    return out;
+  }
+  const texto = (x, y, tam, t, extra = '') =>
+    `<text x="${x}" y="${y}" font-size="${tam}" text-anchor="middle" font-family="Georgia,serif" ${extra}>${esc(t)}</text>`;
+  const parrafo = (x, y, tam, t, largo, color = '#1d140a') =>
+    lineas(t, largo).map((l, i) => texto(x, y + i * tam * 1.25, tam, l, `fill="${color}"`)).join('');
+  const marco = (w, h, fondo, cuerpo) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" rx="28" fill="${fondo}"/><rect x="16" y="16" width="${w - 32}" height="${h - 32}" rx="18" fill="none" stroke="#f3e9d2" stroke-width="5"/>${cuerpo}</svg>`;
+  const blanco = 'fill="#fff" font-weight="bold"';
+
+  function dibujo(k) {
+    if (/^[HMFSR]\d$/.test(k)) {
+      const s = k[0], v = k.slice(1);
+      return marco(500, 700, COLOR[s],
+        texto(100, 170, 150, v, blanco) + texto(400, 170, 150, v, blanco) +
+        texto(250, 460, 220, SIMBOLO[s], 'fill="#fff" opacity=".85"') +
+        texto(250, 610, 62, k === 'R1' ? 'Anillo Único' : PALOS[s].nombre, blanco) +
+        (k === 'R1' ? texto(250, 660, 30, 'Puedes elegir ganar la baza', 'fill="#fff"') : ''));
+    }
+    if (k.startsWith('p_')) {
+      let id = k.slice(2), n = 4;
+      if (id.startsWith('frodo')) { n = +id.slice(5); id = 'frodo'; }
+      const P = PERSONAJES[id];
+      return marco(500, 700, '#4a3a22',
+        texto(250, 100, P.nombre.length > 10 ? 48 : 64, P.nombre, 'fill="#f1d98e" font-weight="bold"') +
+        texto(250, 150, 34, P.titulo, 'fill="#f3e9d2"') +
+        `<rect x="35" y="200" width="430" height="465" rx="20" fill="#fbf7ec"/>` +
+        texto(250, 255, 34, 'Objetivo', 'font-weight="bold"') + parrafo(250, 300, 31, P.objetivo(n), 25) +
+        texto(250, 465, 34, 'Preparación', 'font-weight="bold"') + parrafo(250, 508, 28, P.preparacion, 29));
+    }
+    if (/^t\d$/.test(k)) return marco(500, 700, '#5a1815',
+      texto(250, 420, 280, k.slice(1), blanco) + texto(250, 600, 62, 'Jinete Negro', blanco));
+    if (k === 'dorso' || k === 't_dorso') return marco(500, 700, k === 'dorso' ? '#3a2358' : '#5a1815',
+      `<circle cx="250" cy="350" r="120" fill="none" stroke="#e0b93a" stroke-width="38"/>`);
+    if (k.startsWith('libro')) {
+      const c = CAPITULOS[+k.slice(5) - 1];
+      const lista = c.personajes.map(p => PERSONAJES[p].nombre + (c.obligatorios.includes(p) ? '*' : '')).join(', ');
+      return marco(700, 500, '#5b2520',
+        `<rect x="40" y="40" width="305" height="420" rx="10" fill="#f6efd9"/><rect x="355" y="40" width="305" height="420" rx="10" fill="#f6efd9"/>` +
+        texto(192, 90, 30, `Capítulo ${c.n}`, 'font-weight="bold"') + parrafo(192, 135, 28, c.titulo, 19) +
+        texto(192, 250, 26, 'Personajes', 'font-weight="bold"') + parrafo(192, 285, 23, lista, 24) +
+        texto(507, 90, 30, 'Victoria', 'font-weight="bold"') + parrafo(507, 140, 25, 'Cumplir los objetivos de todos los personajes elegidos.', 22) +
+        (c.amenaza ? parrafo(507, 300, 25, 'Amenaza: Jinetes Negros (1–4)', 22) : '') +
+        texto(507, 430, 20, '* Debe ser elegido'));
+    }
+    if (k.startsWith('relato')) {
+      const c = CAPITULOS[+k.slice(6) - 1];
+      return marco(500, 700, '#7a2a35',
+        `<rect x="40" y="40" width="420" height="620" rx="20" fill="#fbf7ec"/>` +
+        texto(250, 115, 48, `Capítulo ${c.n}`, 'font-weight="bold"') + parrafo(250, 210, 33, c.resumen, 24));
+    }
+    if (k.startsWith('anillo')) return `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><circle cx="80" cy="80" r="78" fill="#2a2018"/><circle cx="80" cy="80" r="45" fill="none" stroke="${k === 'anillo_si' ? '#e8c33b' : '#9a9a9a'}" stroke-width="16"/></svg>`;
+    if (k === 'estrella') return `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><circle cx="80" cy="80" r="78" fill="#5b3f9a"/>${texto(80, 118, 110, '★', 'fill="#ffd45e"')}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`;
+  }
+
+  /* ---------- paquete personal (IndexedDB) ---------- */
+  function base() {
+    return new Promise((ok, no) => {
+      const r = indexedDB.open('lotr-bazas', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('arte');
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => no(r.error);
+    });
+  }
+  async function almacen(modo, accion) {
+    const db = await base();
+    return new Promise((ok, no) => {
+      const t = db.transaction('arte', modo);
+      const r = accion(t.objectStore('arte'));
+      t.oncomplete = () => ok(r.result);
+      t.onerror = () => no(t.error);
+    });
+  }
+  function usar(blobs) {
+    Object.values(paquete).forEach(u => URL.revokeObjectURL(u));
+    paquete = {};
+    for (const k in blobs) paquete[k] = URL.createObjectURL(blobs[k]);
+  }
+  function aBlob(dato) {
+    const m = /^data:(image\/jpeg|image\/png|audio\/mpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dato);
+    if (!m) throw new Error('Contenido no válido');
+    const bin = atob(m[2]), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: m[1] });
+  }
+
+  window.ARTE = {
+    async iniciar() {
+      carpeta = await new Promise(ok => {
+        const i = new Image();
+        i.onload = () => ok(true);
+        i.onerror = () => ok(false);
+        i.src = 'img/dorso.jpg';
+      });
+      try { const g = await almacen('readonly', s => s.get('paquete')); if (g) usar(g); } catch { /* sin almacenamiento */ }
+    },
+    async cargar(archivo) {
+      const datos = JSON.parse(await archivo.text());
+      const blobs = {};
+      for (const [k, v] of Object.entries(datos.archivos || {})) blobs[k] = aBlob(v);
+      if (!blobs.dorso) throw new Error('No es un paquete de cartas');
+      usar(blobs);
+      try { await almacen('readwrite', s => s.put(blobs, 'paquete')); return true; } catch { return false; }
+    },
+    async quitar() {
+      usar({});
+      try { await almacen('readwrite', s => s.delete('paquete')); } catch { /* sin almacenamiento */ }
+    },
+    enCarpeta: () => carpeta,
+    conPaquete: () => Object.keys(paquete).length > 0,
+    tiene: k => !!paquete[k] || carpeta,
+    url(k) {
+      if (paquete[k]) return paquete[k];
+      if (carpeta) return `img/${k}.${ext(k)}`;
+      return cache[k] || (cache[k] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(dibujo(k)));
+    },
+    voz(ruta) {
+      if (!ruta) return null;
+      const clave = ruta.replace(/^audio\/|\.mp3$/g, '');
+      return paquete[clave] || (carpeta ? ruta : null);
+    }
+  };
+})();
