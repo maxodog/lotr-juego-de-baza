@@ -168,7 +168,7 @@
     voz(ruta) {
       if (!ruta) return null;
       const clave = ruta.replace(/^audio\/|\.mp3$/g, '');
-      return paquete[clave] || (carpeta || (audioServidor && !/^s_/.test(clave)) ? ruta : null);
+      return paquete[clave] || (carpeta || (audioServidor) ? ruta : null);
     }
   };
 })();
