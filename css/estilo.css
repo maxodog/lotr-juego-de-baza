@@ -2,7 +2,7 @@
 :root {
   --oro: #f1d98e; --oro2: #c9a24b; --oro3: #8d7440; --tinta: #2a1b0a; --papel: #f3e9d2;
   --fondo: rgba(14, 9, 5, .55); --panel: rgba(16, 10, 5, .78); --cian: #7fe0ff; --verde: #8fe38a; --rojo: #ff8d7a;
-  --titulos: 'Cinzel', 'Trajan Pro', Georgia, serif; --texto: 'EB Garamond', Georgia, 'Times New Roman', serif;
+  --titulos: 'Uncial Antiqua', 'Cinzel', Georgia, serif; --texto: 'Almendra', 'EB Garamond', Georgia, 'Times New Roman', serif;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html, body { width: 100%; height: 100%; overflow: hidden; background-color: #17110a; background-position: center; background-size: cover; }
@@ -178,7 +178,7 @@ button.activo { outline: none; }
 .mano .carta { position: absolute; width: 104px; height: 146px; transition: transform .18s ease, filter .2s, opacity .2s; }
 .mano .carta.no > img { filter: brightness(.42) saturate(.6); }
 .mano .carta.arrastrable { cursor: grab; }
-.mano .carta.arrastrable:hover { transform: translateY(-14px); }
+@media (hover: hover) and (pointer: fine) { .mano .carta.arrastrable:hover { transform: translateY(-14px); } }
 .mano .carta.arrastrable > img { box-shadow: 0 0 0 2px rgba(255,212,94,.55), 0 4px 10px rgba(0,0,0,.6); }
 .mano .carta.nueva > img { animation: nueva 1.2s ease-in-out 3; }
 .mano .carta.arrastrada { opacity: .18; transform: translateY(10px); }

@@ -149,11 +149,12 @@
 
   /* ---------- ratón, toque y arrastre ---------- */
   let toque = null, ignorarClickHasta = 0, arrastre = null;
+  const cartaArrastrable = el => { const c = el && el.closest('.mano .carta.arrastrable'); return c || null; };
   escena.addEventListener('pointerdown', e => {
     if (efectos.contains(e.target)) return;
-    const cartaMano = e.target.closest('.mano .carta.arrastrable');
-    if (cartaMano && J && J.resolver) {
-      arrastre = { el: cartaMano, c: cartaMano.dataset.c, x0: e.clientX, y0: e.clientY, tipo: e.pointerType, activo: false };
+    if (J && J.resolver && e.target.closest('.mano')) {
+      const c = cartaArrastrable(e.target);
+      arrastre = { el: c, c: c && c.dataset.c, x0: e.clientX, y0: e.clientY, tipo: e.pointerType, activo: false, viendo: false };
     }
     if (e.pointerType === 'mouse') return;
     ignorarClickHasta = 0;
@@ -161,15 +162,23 @@
     toque.reloj = setTimeout(() => { if (toque && !(arrastre && arrastre.activo)) mostrarZoom(zoomEn(toque.cx ?? toque.x, toque.cy ?? toque.y), toque.cx ?? toque.x, toque.cy ?? toque.y); }, 200);
   });
   escena.addEventListener('pointermove', e => {
-    if (arrastre) {
-      const dx = e.clientX - arrastre.x0, dy = e.clientY - arrastre.y0;
-      if (!arrastre.activo) {
-        const lejos = Math.hypot(dx, dy);
-        if (arrastre.tipo === 'mouse' ? lejos > 6 : (dy < -18 && -dy > Math.abs(dx) * 0.9)) iniciarArrastre(e);
-        else if (arrastre.tipo !== 'mouse' && lejos > 16) arrastre = null; // deslizar de lado = ver cartas
+    if (arrastre && !arrastre.activo) {
+      const a = arrastre, dx = e.clientX - a.x0, dy = e.clientY - a.y0;
+      if (a.tipo === 'mouse') {
+        if (a.el && Math.hypot(dx, dy) > 5) iniciarArrastre(e);
+      } else {
+        // Celular: hacia arriba = tomar la carta; de lado = ver cartas (y luego se puede subir la que se está viendo).
+        if (!a.viendo && a.el && dy < -10 && -dy > Math.abs(dx) * 0.6) iniciarArrastre(e);
+        else if (!a.viendo && Math.abs(dx) > 14) a.viendo = true;
+        if (a.viendo) {
+          const bajo = cartaArrastrable(document.elementFromPoint(e.clientX, e.clientY));
+          // Solo cambia de carta dentro de la misma fila (al subir no se toma la de la fila de arriba).
+          if (bajo && (!a.el || Math.abs(bajo.getBoundingClientRect().top - a.el.getBoundingClientRect().top) < 20)) { a.el = bajo; a.c = bajo.dataset.c; }
+          if (a.el && e.clientY < a.el.getBoundingClientRect().top - 6) iniciarArrastre(e);
+        }
       }
-      if (arrastre && arrastre.activo) { moverArrastre(e); return; }
     }
+    if (arrastre && arrastre.activo) { moverArrastre(e); return; }
     if (e.pointerType === 'mouse') { mostrarZoom(e.target.closest('[data-z]'), e.clientX, e.clientY); return; }
     if (!toque) return;
     toque.cx = e.clientX; toque.cy = e.clientY;
@@ -204,7 +213,7 @@
   }
   function iniciarArrastre(e) {
     ocultarZoom();
-    clearTimeout(toque && toque.reloj);
+    if (toque) { clearTimeout(toque.reloj); toque.movido = true; }
     const a = arrastre;
     a.activo = true;
     a.origen = rect(a.el);
@@ -642,8 +651,8 @@
         case 'jugar': {
           const ver = !v.oculta || v.p === YO || P.prueba;
           anotar(`${quien(v.p)} juega ${ver ? nombreCarta(v.c) : `una carta de ${PALOS[v.c[0]].nombre} boca abajo`}${v.c === 'R1' ? (v.ganar ? ' y GANA la baza' : ' como un 1') : ''}.`, mio ? '' : pct);
+          P.ocultas = [];
           if (!(v.p === YO && P.yaVolo && !v.origen)) {
-            P.ocultas = [];
             const desde = v.origen ? (zona(`[data-extra="${v.p}"]`) || origenJugador(v.p)) : origenJugador(v.p);
             P.volando = v.p; pintar();
             await volar(ver ? v.c : 'dorso', desde, zona(`[data-slot="${v.p}"]`), { girar: v.p === YO ? 0 : (v.p % 2 ? -6 : 6) });
@@ -1116,14 +1125,25 @@
     const g = lienzo.getContext('2d');
     if (!g) return;
     const colores = ['#ffd45e', '#f1d98e', '#8fe38a', '#7fe0ff', '#ffffff', '#e0a43a', '#c0e8a0'];
-    const ps = Array.from({ length: cantidad }, (_, i) => ({
-      x: ancho / 2 + (Math.random() - 0.5) * 120, y: alto * 0.55,
-      vx: (Math.random() - 0.5) * 22, vy: -12 - Math.random() * 16,
-      r: 5 + Math.random() * 7, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.4,
-      c: colores[i % colores.length], forma: i % 3
-    }));
+    const ps = [];
+    const rafaga = (k, x, y, vx0, vy0) => {
+      for (let i = 0; i < k; i++) ps.push({
+        x: x + (Math.random() - 0.5) * 80, y,
+        vx: vx0 + (Math.random() - 0.5) * 20, vy: vy0 - Math.random() * 15,
+        r: 5 + Math.random() * 7, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.4,
+        c: colores[i % colores.length], forma: i % 3
+      });
+    };
+    rafaga(cantidad, ancho / 2, alto * 0.55, 0, -12);
+    const segunda = setTimeout(() => {
+      rafaga(Math.round(cantidad * 0.7), ancho * 0.12, alto * 0.9, 9, -18);
+      rafaga(Math.round(cantidad * 0.7), ancho * 0.88, alto * 0.9, -9, -18);
+      rafaga(Math.round(cantidad * 0.5), ancho / 2, alto * 0.35, 0, -8);
+    }, 900);
+    let pendiente = true;
+    setTimeout(() => { pendiente = false; }, 950);
     let vivo = true, t0 = performance.now();
-    efectoActivo = () => { vivo = false; };
+    efectoActivo = () => { vivo = false; clearTimeout(segunda); };
     const paso = t => {
       if (!vivo) return;
       g.clearRect(0, 0, ancho, alto);
@@ -1138,7 +1158,7 @@
         else { g.beginPath(); g.moveTo(0, -p.r); g.lineTo(p.r * 0.6, p.r); g.lineTo(-p.r * 0.6, p.r); g.fill(); }
         g.restore();
       }
-      if (quedan) requestAnimationFrame(paso); else { efectos.innerHTML = ''; efectos.className = 'oculto'; }
+      if (quedan || pendiente) requestAnimationFrame(paso); else { efectos.innerHTML = ''; efectos.className = 'oculto'; }
     };
     requestAnimationFrame(paso);
   }
