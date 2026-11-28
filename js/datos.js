@@ -139,7 +139,7 @@
   };
 
   const CERCA = ['sam', 'merry', 'pippin'];
-  const VOCES = [1, 2, 3]; // capítulos con narración en el paquete propio
+  const VOCES = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12]; // capítulos con narración en el paquete propio
   const cap = (n, titulo, personajes, obligatorios, resumen, extra = {}) =>
     ({ n, titulo, personajes, obligatorios, resumen, amenaza: 0, evento: null, larga: false, voz: VOCES.includes(n) ? `audio/capitulo${n}.mp3` : null,
       regalos: {}, jinetes: {}, noRequeridos: [], ...extra });
