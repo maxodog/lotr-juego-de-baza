@@ -159,6 +159,7 @@
 
   /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
   let escala = 1, vertical = false, ancho = 1280, alto = 620;
+  let omitirRelato = 0; // capítulo reiniciado: se salta la presentación
   let dirMenu = 0, ultimoDeslizar = 0; // cambio de capítulo en el menú: sentido de la animación y último deslizamiento
   let redibujar = () => {};
   function ajustarEscala() {
@@ -490,6 +491,7 @@
       cap: n => {
         const nuevo = Math.max(1, Math.min(18, +n));
         if (nuevo === ajustes.capitulo) return;
+        omitirRelato = 0;
         dirMenu = nuevo > ajustes.capitulo ? 1 : -1;
         ajustes.capitulo = nuevo; guardarAjustes(); menu();
       },
@@ -497,7 +499,7 @@
       vel: v => { ajustes.velocidad = v; guardarAjustes(); menu(); },
       fin: () => { ajustes.finAnticipado = !ajustes.finAnticipado; guardarAjustes(); menu(); },
       comenzar: () => { if (performance.now() - ultimoDeslizar > 500) comenzarCapitulo(false); },
-      reiniciar: () => { delete ajustes.progreso[c.n]; guardarAjustes(); menu(); },
+      reiniciar: () => { delete ajustes.progreso[c.n]; guardarAjustes(); omitirRelato = c.n; menu(); },
       reglas: () => reglas(),
       cargar: () => elegirPaquete(),
       musica: () => { alternarMusica(); menu(); },
@@ -633,8 +635,10 @@
     if (e.evento !== 'espejo') anotar(`${nombre(e.portador)} ${e.portador === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
     const P0 = J;
     const jugar = async () => { redibujar = pintar; poner('comunidad'); await repartir(P0); if (P0.activa) bucle(P0); };
-    if (RED_J.rol) enviarRonda(J, ronda === 1);
-    if (ronda === 1) relato(jugar); else jugar();
+    const conRelato = ronda === 1 && omitirRelato !== cap.n;
+    omitirRelato = 0;
+    if (RED_J.rol) enviarRonda(J, conRelato);
+    if (conRelato) relato(jugar); else jugar();
   }
 
   function relato(seguir) {
@@ -1012,9 +1016,9 @@
     manejadores = {
       salirSala,
       siguiente: () => { ajustes.capitulo = e.capitulo + 1; guardarAjustes(); comenzarCapitulo(false); },
-      ronda: () => comenzarCapitulo(true),
-      reinicio: () => { delete ajustes.progreso[e.capitulo]; guardarAjustes(); comenzarCapitulo(false); },
-      repetir: () => comenzarCapitulo(false),
+      ronda: () => { omitirRelato = e.capitulo; comenzarCapitulo(true); },
+      reinicio: () => { delete ajustes.progreso[e.capitulo]; guardarAjustes(); omitirRelato = e.capitulo; comenzarCapitulo(false); },
+      repetir: () => { omitirRelato = e.capitulo; comenzarCapitulo(false); },
       registro: () => registro(() => final(P)),
       menu
     };
