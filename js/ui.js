@@ -59,15 +59,20 @@
     } catch { /* sin sonidos */ } finally { cargandoSfx = false; }
   }
 
-  async function bufferDe(k) {
+  const bufs = new Map(); // url -> promesa del buffer decodificado (máximo 2)
+  function bufferDe(k) {
     const ctx = contextoAudio(), u = audioUrl(k);
-    if (!ctx || !u) return null;
-    if (bufMusica && bufMusica.u === u) return bufMusica.buf;
-    bufMusica = null;
-    const datos = await (await fetch(u)).arrayBuffer();
-    const buf = await new Promise((ok, mal) => ctx.decodeAudioData(datos, ok, mal));
-    bufMusica = { u, buf };
-    return buf;
+    if (!ctx || !u) return Promise.resolve(null);
+    if (!bufs.has(u)) {
+      const prom = (async () => {
+        const datos = await (await fetch(u)).arrayBuffer();
+        return new Promise((ok, mal) => ctx.decodeAudioData(datos, ok, mal));
+      })();
+      prom.catch(() => bufs.delete(u));
+      bufs.set(u, prom);
+      while (bufs.size > 2) bufs.delete(bufs.keys().next().value);
+    }
+    return bufs.get(u);
   }
   function silenciar(p, ms) {
     if (!p) return;
@@ -82,6 +87,7 @@
     ++fichaMusica; listaActual = null; estadoMusica = '';
     silenciar(actual, rapido ? 300 : 900); actual = null;
   }
+  // La pista anterior sigue sonando hasta que la nueva está lista (sin silencios) y entonces se funden.
   async function tocarPista() {
     const ficha = fichaMusica, lista = listaActual, k = pistas[indice % pistas.length], ctx = contextoAudio();
     if (!ctx) { estadoMusica = 'sin Web Audio'; return; }
@@ -101,8 +107,10 @@
       indice++; tocarPista();
     };
     f.start(0);
-    actual = mia; estadoMusica = '';
+    const vieja = actual; actual = mia; estadoMusica = '';
+    silenciar(vieja, 1000);
     (window.__musica = window.__musica || []).push(k);
+    if (pistas.length > 1) setTimeout(() => { if (ficha === fichaMusica) bufferDe(pistas[(indice + 1) % pistas.length]).catch(() => {}); }, 4000);
   }
   function poner(lista) {
     deseada = lista;
@@ -110,8 +118,8 @@
     if (listaActual === lista) return;
     const ps = LISTAS[lista].filter(audioUrl);
     if (!ps.length) { apagarMusica(); return; }
-    ++fichaMusica; silenciar(actual, 400); actual = null;
-    listaActual = lista; pistas = ps; indice = Math.floor(Math.random() * ps.length);
+    ++fichaMusica;
+    listaActual = lista; pistas = ps; indice = Math.floor(Math.random() * Math.min(ps.length, 2)); // empieza por una pista corta
     tocarPista();
   }
   function textoMusica() {
