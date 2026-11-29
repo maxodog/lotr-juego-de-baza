@@ -9,7 +9,7 @@
   const porJuego = { comunidad: {}, torres: {} }; // blobs de cada paquete
   const cache = {};
 
-  const ext = k => k.startsWith('efecto_') ? 'gif' : (k === 'estrella' || k === 'portada' || k.startsWith('anillo')) ? 'png' : 'jpg';
+  const ext = k => { k = k.replace(/^tt_/, ''); return k.startsWith('efecto_') ? 'gif' : (k === 'estrella' || k === 'portada' || k.startsWith('anillo')) ? 'png' : 'jpg'; };
 
   /* ---------- cartas genéricas ---------- */
   const COLOR = { H: '#b8892b', M: '#5f7fa8', F: '#3f7d3a', S: '#8e2f2a', R: '#c9a21e', V: '#2f7f8f', B: '#a3321c' };
