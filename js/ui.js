@@ -193,8 +193,9 @@
   const verbo = (p, yo, otro) => p === YO ? yo : otro;
 
   /* ---------- cartas y zoom con traducción ---------- */
+  const esRio = img => J && J.e && J.e.evento === 'anduin' && /^V\d$/.test(img) ? ' rio' : '';
   const carta = (img, z, extra = '', atrib = '', contenido = '') =>
-    `<div class="carta ${z ? 'zoomable' : ''} ${extra}" ${z ? `data-z="${z}"` : ''} ${atrib}><img src="${ARTE.url(img)}" alt="" draggable="false">${contenido}</div>`;
+    `<div class="carta ${z ? 'zoomable' : ''} ${extra}${esRio(img)}" ${z ? `data-z="${z}"` : ''} ${atrib}><img src="${ARTE.url(img)}" alt="" draggable="false">${contenido}</div>`;
 
   const caja = (l, t, w, h, tam, html) =>
     `<div class="tr" style="left:${l}%;top:${t}%;width:${w}%;height:${h}%;font-size:${tam}px">${html}</div>`;
@@ -624,6 +625,7 @@
     const pr = ajustes.progreso[cap.n] || null;
     const e = M.nuevaRonda({ capitulo: cap.n, jugadores: ajustes.jugadores, finAnticipado: ajustes.finAnticipado, progreso: pr, evento });
     const previo = J;
+    limpiarAmbiente();
     J = {
       e, activa: true, prueba: previo && !RED_J.rol ? previo.prueba : false,
       nombres: RED_J.rol ? nombresSala(e.n) : (mismaMesa && previo && previo.nombres.length === e.n ? previo.nombres : nombresBots(e.n)),
@@ -910,6 +912,7 @@
     while (P.activa && P.e.fase !== 'fin') {
       const e = P.e, p = M.actor(e);
       let accion, prob = null;
+      if (P.aire && P.aire.length && !(e.tarea && e.tarea.simultaneo && (e.fase === 'dar' || e.fase === 'devolver'))) { await soltarAire(P); pintar(); }
       if (p === YO) {
         P.sel = null; P.botones = []; P.mensaje = ''; P.pideAnillo = false;
         accion = await pedir(P);
@@ -946,10 +949,12 @@
     const aviso = async (t, f = 1) => { P.mensaje = t; await pausa(f); };
     for (const v of eventos) {
       if (!P.activa) return;
+      if (P.aire && P.aire.length && !(v.sim && (v.t === 'dar' || v.t === 'devolver'))) { await soltarAire(P); pintar(); }
       const mio = (v.p ?? v.de) === YO;
       switch (v.t) {
         case 'grupo':
           anotar(`${nombre(v.p)} elige el grupo ${v.g + 1}.`);
+          if (!P.atrasado) await animarRuptura(v.g);
           await aviso(`${nombre(v.p)} ${verbo(v.p, 'eliges', 'elige')} el grupo ${v.g + 1}.`);
           break;
         case 'elegir':
@@ -963,6 +968,7 @@
           break;
         case 'tomaTumulo':
           anotar(`${quien(v.p)} roba ${v.k} cartas del mazo de los túmulos.`);
+          await nieblaTumulo(P, v);
           await aviso(`${quien(v.p)} roba ${v.k} cartas del mazo de los túmulos.`);
           break;
         case 'cambioPerdida':
@@ -973,6 +979,7 @@
           const ve = v.p === YO || !v.oculta || P.prueba;
           const que = v.espada ? `la Espada: ${v.v}–${v.v + 1} bazas` : `la Amenaza ${ve ? v.v : '(oculta)'}`;
           anotar(`${quien(v.p)} ${v.repetida ? 'roba otra vez' : (v.espada ? 'elige' : 'toma')} ${que}.`, !ve ? ` [prueba: ${v.v}]` : '');
+          if (v.espada) { pintar(); destello(zona(`[data-panel="${v.p}"]`), 'oro'); tono(900, 2600, .5, 'triangle', .12); campanillas([1760, 2349]); }
           await aviso(`${quien(v.p)} ${v.repetida ? 'roba otra vez' : (v.espada ? 'elige' : 'toma')} ${que}.`);
           break;
         }
@@ -986,18 +993,26 @@
           await aviso(`${quien(v.p)} no tiene con quién intercambiar.`, 0.8);
           break;
         case 'aviso':
-          if (v.texto === 'derecha') { anotar('Todos pasan 1 carta a su derecha (Elrond).'); await aviso('Elrond: todos pasan a la vez 1 carta a su derecha.'); }
+          if (v.texto === 'derecha') { anotar('Todos pasan 1 carta a su derecha (Elrond).'); P.mensaje = 'Elrond: todos pasan a la vez 1 carta a su derecha.'; pintar(); await circuloDerecha(); await pausa(0.4); }
           if (v.texto === 'espejo') { anotar('Espejo: cada uno da 1 carta a cada otro jugador.'); await aviso('Espejo de Galadriel: cada uno da 1 carta a cada otro jugador.'); }
           break;
         case 'reparto':
           P.reparto = true;
           await aviso('Se reparten más cartas.', 0.8);
+          if (P.e.evento === 'espejo') chispas(zona('.mano'));
           break;
         case 'dar':
         case 'devolver': {
           const ve = v.de === YO || v.a === YO;
           const base = `${quien(v.de)} ${v.t === 'dar' ? 'pasa' : 'devuelve'} 1 carta a ${quien(v.a)}`;
           anotar(ve ? `${base}: ${nombreCarta(v.c)}.` : `${base}.`, ve ? '' : ` [prueba: ${nombreCarta(v.c)}]${pct}`);
+          if (v.sim) {
+            // Intercambio simultáneo: la carta queda en el aire hasta que todos hayan elegido.
+            if (v.a === YO) P.nuevas = [...(P.nuevas || []), v.c];
+            P.mensaje = base + '.'; pintar();
+            if (v.de !== YO || !P.yaVolo) await dejarEnAire(P, v); else await pausa(0.2);
+            break;
+          }
           if (v.de !== YO || !P.yaVolo) {
             P.mensaje = base + '.'; pintar();
             await volar(v.a === YO ? v.c : 'dorso', origenJugador(v.de), origenJugador(v.a), { desvanecer: v.a !== YO });
@@ -1022,6 +1037,7 @@
           break;
         case 'cuerno':
           anotar(`Cuerno de Gondor: ${quien(v.p)} tiene más cartas de ${listaY(v.palos.map(s => PALOS[s].nombre))}.`);
+          pintar(); cuernoSonido(); onda(origenJugador(v.p), 'oro', 4);
           await aviso(`Cuerno de Gondor: ${quien(v.p)} anuncia ${listaY(v.palos.map(s => PALOS[s].nombre))}.`, 1.4);
           break;
         case 'comienzo':
@@ -1034,6 +1050,7 @@
           break;
         case 'balrog':
           anotar(`Balrog: se revelan ${v.cartas.map(nombreCarta).join(', ')} (suma ${v.cartas.reduce((s, c) => s + valor(c), 0)}).`);
+          P.balrogVis = v.cartas.slice();
           await pausa(0.5);
           break;
         case 'jugar': {
@@ -1056,14 +1073,20 @@
           break;
         case 'baza': {
           const reg = P.e.historial[v.numero - 1];
+          P.volteando = P.mesa.filter(j => j.oculta && j.p !== YO).map(j => j.p);
           anotar(v.p === null ? `Baza ${v.numero}: nadie la gana (el Bosque Viejo la supera).` : `Baza ${v.numero}: gana ${quien(v.p)}.`);
           P.mostrarBaza = reg;
           P.mensaje = v.p === null ? 'El Bosque Viejo supera la carta ganadora: nadie gana la baza.'
             : (v.p === YO ? `Ganas la baza ${v.numero}.` : `${quien(v.p)} gana la baza ${v.numero}.`);
           if (v.p === null && v.rev) await animarSauce(v.rev);
-          await pausa(1.15);
+          if (P.e.evento === 'anduin' && v.p !== null) {
+            const jg = reg.cartas.find(j => j.p === v.p);
+            if (jg && jg.c[0] === 'V') { pintar(); onda(zona(`[data-slot="${v.p}"]`), 'rio', 3); }
+          }
+          if (P.volteando.length) sonido();
+          await pausa(1.15 + 0.4 * P.volteando.length);
           await barrer(reg);
-          P.mostrarBaza = null;
+          P.mostrarBaza = null; P.volteando = []; P.balrogVis = null;
           P.mesa = [];
           P.mensaje = '';
           pintar();
@@ -1074,6 +1097,7 @@
             terror: `${quien(v.p)} solo podía iniciar con Colinas (Terror): pierden la ronda.`,
             balrog: 'El Balrog supera la suma de la baza: pierden la ronda.' }[v.razon];
           anotar(t);
+          if (v.razon === 'balrog') { P.mensaje = t; pintar(); await romperPuente(); }
           await aviso(t, 1.6);
           break;
         }
@@ -1140,6 +1164,7 @@
     } else if (cap.larga || cap.grupos) ajustes.progreso[e.capitulo] = pr;
     guardarAjustes();
     pintar();
+    if (r.mithril !== null) brilloMithril(r.mithril);
     if (r.victoria) { confeti(r.capituloGanado ? 260 : 150); poner('victoria'); } else { derrotaVisual(); poner('derrota'); }
     const filas = e.personajes.map((id, p) => {
       const ok = r.cumplidos[p];
@@ -1222,7 +1247,9 @@
       const s = { radagast: 'F', shadowfax: 'H', gwaihir: 'M' }[id];
       lin.push(`Bazas con ${PALOS[s].singular}: ${e.historial.filter(h => h.ganador === p && h.cartas.some(j => j.c[0] === s)).length}/2`);
     }
-    if (id === 'gandalf' && e.evento === 'saruman') lin.push('Valores: ' + ([1, 2, 3, 4, 5, 6, 7, 8].filter(r => g.some(c => valor(c) === r)).join(' ') || '—'));
+    if (id === 'gandalf' && e.evento === 'saruman') lin.push(celdasSaruman(g));
+    if (id === 'gandalf' && e.evento === 'puertas') lin.push(iconosPuertas(g));
+    if (id === 'gimli' && e.evento === 'tumba') lin.push(ranurasTumba(g));
     if (id === 'strider' && v !== null && e.modo[p]) lin.push(`${e.modo[p] === 'mas' ? 'Más' : 'Menos'} de ${v}`);
     if (e.rango[p]) lin.push(`Meta: ${e.rango[p][0]}–${e.rango[p][1]}`);
     if (['aragorn', 'aragorn_c'].includes(id) && v !== null && !e.rango[p]) lin.push(`Meta: ${v}`);
@@ -1296,7 +1323,7 @@
     const e = J.e, id = e.personajes[p];
     const turno = e.fase !== 'fin' && M.actor(e) === p && !J.mostrarBaza;
     const est = id ? M.estadoObjetivo(e, p, !J.prueba) : 'abierto';
-    const cartaP = id ? carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `retrato ${est}`, '',
+    const cartaP = id ? carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `retrato ${est} ${giroEspejo(p)}`, '',
       est === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '')
       : carta('dorso', null, 'retrato');
     const abierta = e.abierta[p] || J.prueba;
@@ -1306,9 +1333,10 @@
     const objetivo = J.resolver && M.actor(e) === YO && ((e.fase === 'dar' && e.tarea.destinos.includes(p)) || (e.fase === 'devolver' && e.tarea.a === p));
     const clase = `panel ${turno ? 'turno' : ''} ${objetivo ? 'objetivo' : ''} ${J.prueba || e.abierta[p] ? 'prueba' : ''}`;
     const drop = `data-drop="p:${p}" data-panel="${p}"`;
-    if (vertical) return `<div class="${clase}" style="${d.panel}" ${drop}>
+    const jin = claseJinete(p), deco = decoJinete(p);
+    if (vertical) return `<div class="${clase} ${jin}" style="${d.panel}" ${drop}>${deco}
       <div class="info">${titulo}</div><div class="cartas">${cartaP}<div class="ins">${insignias(p)}</div>${extras(p)}</div><div class="info">${detalle}</div>${mano}</div>`;
-    return `<div class="${clase} ${d.compacto ? 'compacto' : ''}" style="${d.panel}${d.compacto && abierta ? ';width:520px;left:380px' : ''}" ${drop}>
+    return `<div class="${clase} ${d.compacto ? 'compacto' : ''} ${jin}" style="${d.panel}${d.compacto && abierta ? ';width:520px;left:380px' : ''}" ${drop}>${deco}
       <div class="fila-panel">${cartaP}<div class="info">${titulo}${detalle}</div>${d.compacto ? `<div class="ins">${insignias(p)}</div>` : ''}</div>${!d.compacto && insignias(p) ? `<div class="ins fila-ins">${insignias(p)}</div>` : ''}${extras(p)}${mano}</div>`;
   }
 
@@ -1405,6 +1433,7 @@
   function pintar() {
     if (!J) return;
     if (arrastre && arrastre.activo) return; // no interrumpir un arrastre
+    ambiente();
     const e = J.e, cap = CAPITULOS[e.capitulo - 1], d = disposicion(e.n), pos = d.pos;
     const miTurno = !!J.resolver && M.actor(e) === YO && !J.botones.some(b => b[1] === 'ok');
     let mensaje = J.mensaje, botones = J.botones.map(([t, v]) => `<button data-act="boton:${v}">${t}</button>`).join('');
@@ -1433,8 +1462,9 @@
         }
         medida = `width:${Math.round(h * 5 / 7)}px;height:${h}px`;
       } else if (libres.length > 5) medida = 'width:116px;height:162px';
+      if (e.fase === 'grupo' && e.evento === 'ruptura') { eleccion = seleccionGrupo(e); medida = null; }
       const hechos = e.progreso.completados;
-      eleccion = `<div class="eleccion ${primeraVez('eleccion') ? 'sube' : ''}">` + libres.map((id, i) => {
+      if (medida !== null) eleccion = `<div class="eleccion ${primeraVez('eleccion') ? 'sube' : ''}">` + libres.map((id, i) => {
         const ok = miTurno && elegibles.includes(id);
         const marca = (oblig.includes(id) ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') +
           (hechos.includes(id) ? '<span class="completado">✔ completado</span>' : '');
@@ -1457,7 +1487,8 @@
         if (!j || J.ocultas.includes(j.c) || J.volando === p) { mesa += `<div class="hueco" data-slot="${p}" style="${estilo}"></div>`; continue; }
         const gana = J.mostrarBaza && J.mostrarBaza.ganador === p;
         const tapada = j.oculta && p !== YO && !J.prueba;
-        mesa += `<div class="jugada ${gana ? 'gana' : ''} ${J.mostrarBaza && !gana ? 'pierde' : ''}" data-slot="${p}" style="${estilo}">${tapada ? carta('dorso', null, '', '', `<div class="palo-oculto">${PALOS[j.c[0]].nombre}</div>`) : carta(j.c, 'c:' + j.c)}${j.c === 'R1' && j.ganar ? '<div class="etiqueta">GANA</div>' : ''}</div>`;
+        const voltea = J.mostrarBaza && J.volteando && J.volteando.includes(p);
+        mesa += `<div class="jugada ${gana ? 'gana' : ''} ${J.mostrarBaza && !gana ? 'pierde' : ''} ${voltea ? 'voltea' : ''}" data-slot="${p}" style="${estilo}${voltea ? `;--d:${J.volteando.indexOf(p) * 450}ms` : ''}">${tapada ? carta('dorso', null, '', '', `<div class="palo-oculto">${PALOS[j.c[0]].nombre}</div><div class="venda"></div>`) : carta(j.c, 'c:' + j.c, '', '', j.oculta && !J.mostrarBaza ? '<div class="venda-mini"></div>' : '')}${j.c === 'R1' && j.ganar ? '<div class="etiqueta">GANA</div>' : ''}</div>`;
       }
     }
 
@@ -1466,7 +1497,10 @@
     const eligiendo = vertical && (e.fase === 'elegir' || e.fase === 'grupo');
     if (eligiendo) d.perdida = { x: 12, y: alto - 458 };
     const perdidas = e.perdidas.length ? e.perdidas : [];
-    if (perdidas.length || e.evento !== 'tumulos') {
+    if (e.evento === 'tumulos') {
+      if (J.tumulo === undefined) J.tumulo = e.pilas.tumulo.length;
+      if (J.tumulo > 0) perdida = nieblaMazo(d);
+    } else if (perdidas.length || e.evento !== 'tumulos') {
       const vacia = !perdidas.length;
       perdida = `<div class="abs perdida ${vacia ? 'tomada' : ''}" style="left:${d.perdida.x}px;top:${d.perdida.y}px" ${e.tarea && e.tarea.destinos && e.tarea.destinos.includes(-1) ? 'data-drop="perdida"' : ''}>
         <div class="pila">${vacia ? carta('dorso', null, 'fantasmal') : perdidas.map((c, i) => carta(c, 'c:' + c, '', `style="left:${i * 40}px"`)).join('')}</div>
@@ -1483,8 +1517,13 @@
         <div class="rotulo">${e.revelada ? 'Bosque Viejo' : `Balrog: ${cs.reduce((s, c) => s + valor(c), 0)}`}</div></div>`;
     }
 
+    const barra = enJuego && e.evento === 'puente' ? barraBalrog(d, J) : '';
+
     // Mi mano
     const mano = ordenar(e.manos[YO]);
+    const miJ = e.jinete[YO];
+    const iniciando = miTurno && e.fase === 'jugar' && !e.baza.length;
+    const prohibida = c => iniciando && ((miJ === 'brujo' && c[0] === 'R') || (miJ === 'terror' && c[0] === 'H'));
     // Mano en abanico, separada del borde inferior (en iPhone, deslizar desde el borde minimiza la app).
     const reparto = J.reparto; J.reparto = false;
     const { F, pos: abanicoPos } = abanico(J.repartiendo ? 0 : mano.length);
@@ -1492,14 +1531,14 @@
     const manoHtml = mano.slice(0, n).map((c, i) => {
       const { ang, left, top } = abanicoPos[i];
       const ok = validas && validas.includes(c);
-      const clases = `${validas && !ok ? 'no' : ''} ${ok ? 'arrastrable' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''} ${J.ocultas.includes(c) ? 'arrastrada' : ''} ${reparto ? 'repartida' : ''}`;
+      const clases = `${validas && !ok ? 'no' : ''} ${ok ? 'arrastrable' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''} ${J.ocultas.includes(c) ? 'arrastrada' : ''} ${reparto ? 'repartida' : ''} ${prohibida(c) ? 'prohibida' : ''} ${miJ === 'aliento' && valor(c) === 8 && c !== 'R1' ? 'aura8' : ''}`;
       return carta(c, 'c:' + c, clases, `data-c="${c}" style="left:${left}px;top:${top}px;width:${F.w}px;height:${F.h}px;rotate:${(ang * 180 / Math.PI).toFixed(2)}deg;z-index:${i + 1};animation-delay:${i * 40}ms"`);
     }).join('');
 
     const miId = e.personajes[YO];
     const miEst = miId ? M.estadoObjetivo(e, YO) : 'abierto';
-    const yo = eligiendo ? '' : `<div class="yo ${miTurno ? 'turno' : ''}" data-panel="${YO}">
-      ${miId ? carta(imgPersonaje(miId, e.n), `p:${miId}:${e.n}`, `retrato ${miEst}`, '', miEst === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') : carta('dorso', null, 'retrato')}
+    const yo = eligiendo ? '' : `<div class="yo ${miTurno ? 'turno' : ''} ${claseJinete(YO)}" data-panel="${YO}">${decoJinete(YO)}
+      ${miId ? carta(imgPersonaje(miId, e.n), `p:${miId}:${e.n}`, `retrato ${miEst} ${giroEspejo(YO)}`, '', miEst === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') : carta('dorso', null, 'retrato')}
       <div class="datos"><b class="dorado">Tú${e.portador === YO && e.evento !== 'espejo' ? ' 💍' : ''}</b><br>${miId ? '<span class="pj">' + PERSONAJES[miId].nombre + '</span><br>' + progreso(YO) : 'Sin personaje'}</div>
       <div class="ins">${insignias(YO)}</div>${extras(YO)}</div>`;
 
@@ -1513,7 +1552,7 @@
         <button class="sec hamburguesa" data-act="opciones" aria-label="Menú"><span></span><span></span><span></span></button>
       </div>
       ${e.manos.map((_, p) => p === YO ? '' : panel(p, pos[rel(p)])).join('')}
-      ${perdida}${anillo}${revelado}${mesa}${eleccion}
+      ${perdida}${anillo}${revelado}${barra}${mesa}${eleccion}
       <div class="mensaje ${eligiendo ? 'eligiendo' : ''}">${mensaje ? `<span class="${miTurno ? 'tuyo' : ''}">${mensaje}</span>` : ''}${botones}</div>
       ${yo}<div class="mano">${manoHtml}</div>
       ${vertical ? '' : `<div class="marcador">Bazas jugadas: ${e.numBaza}/${e.totalBazas || e.reparto}<br>Tus bazas: ${e.bazas[YO]}</div>`}`;
@@ -1539,6 +1578,7 @@
   /* ---------- efectos de victoria y derrota ---------- */
   let efectoActivo = null;
   function limpiarEfectos() {
+    if (!J) limpiarAmbiente();
     if (efectoActivo) { efectoActivo(); efectoActivo = null; }
     efectos.innerHTML = '';
     efectos.className = 'oculto';
@@ -1612,6 +1652,337 @@
         <ellipse class="pupila" cx="200" cy="110" rx="11" ry="78" fill="#0b0200"/>
       </svg>
       <div class="llamas">${llamas}</div>`;
+  }
+
+  /* ---------- efectos de eventos especiales ---------- */
+  const fxBajo = document.createElement('div'); fxBajo.id = 'fx-bajo';
+  const fxAlto = document.createElement('div'); fxAlto.id = 'fx-alto';
+  escena.insertBefore(fxBajo, vista); escena.insertBefore(fxAlto, modal);
+  let claveAmbiente = '';
+  const pasajero = (cl, html = '', estilo = '') => {
+    const el = document.createElement('div');
+    el.className = 'fx-pasajero ' + cl;
+    if (estilo) el.style.cssText = estilo;
+    el.innerHTML = html;
+    escena.appendChild(el);
+    return el;
+  };
+  const dormir = ms => espera(J && J.atrasado ? ms * 0.3 : ms);
+  // Verdadero durante ~1 s desde la primera vez que se pide: sirve para animar un cambio sin repetirlo en cada redibujado.
+  function reciente(k) {
+    if (!J) return false;
+    J.vistos = J.vistos || {};
+    const t = Date.now();
+    if (J.vistos[k] === undefined) J.vistos[k] = t;
+    return t - J.vistos[k] < 1100;
+  }
+  function limpiarAmbiente() {
+    claveAmbiente = ''; fxBajo.innerHTML = ''; fxAlto.innerHTML = '';
+    escena.querySelectorAll('.fx-pasajero, .volando.aire').forEach(x => x.remove());
+  }
+
+  /* Fondo permanente según el evento: agua (Espejo), penumbra con antorcha (Larga Oscuridad), grieta (Ruptura). */
+  function ambiente() {
+    const e = J ? J.e : null;
+    let k = '';
+    if (e && e.evento === 'espejo') k = 'espejo';
+    else if (e && e.evento === 'oscuridad') k = 'oscuridad';
+    else if (e && e.evento === 'ruptura') k = 'ruptura' + e.grupo + (vertical ? 'v' : 'h');
+    if (k === claveAmbiente) return;
+    claveAmbiente = k; fxBajo.innerHTML = ''; fxAlto.innerHTML = '';
+    if (k === 'espejo') {
+      fxBajo.innerHTML = '<div class="agua">' + [[18, 28, 0], [70, 22, 1.1], [40, 62, 2.2], [84, 70, .6], [10, 78, 1.7], [55, 38, 2.9]]
+        .map(([x, y, d]) => `<i style="left:${x}%;top:${y}%;animation-delay:${d}s"></i><i class="b" style="left:${x}%;top:${y}%;animation-delay:${d + 1.4}s"></i>`).join('') + '</div>';
+    } else if (k === 'oscuridad') {
+      fxAlto.innerHTML = '<div class="vineta"></div><div class="antorcha"></div>';
+    } else if (k.startsWith('ruptura')) {
+      const base = [[50, 0], [28, 12], [68, 24], [24, 38], [72, 50], [30, 62], [66, 76], [32, 88], [50, 100]];
+      const pts = base.map(([a, b]) => vertical ? `${b},${a}` : `${a},${b}`).join(' ');
+      fxBajo.innerHTML = `<div class="tinte g${e.grupo}"></div><svg class="grieta ${vertical ? 'h' : 'v'}" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${pts}" class="halo"/><polyline points="${pts}" class="linea"/></svg>`;
+    }
+  }
+
+  /* Jinetes Negros: silueta oscura con humo y el nombre sobre el panel; velo (Invisible) y cadena (Espectro). */
+  const SILUETA = '<svg class="silueta" viewBox="0 0 100 130" aria-hidden="true"><path d="M50 6C36 6 28 18 30 34C22 48 14 84 8 126H92C86 84 78 48 70 34C72 18 64 6 50 6Z"/><ellipse cx="50" cy="34" rx="13" ry="16" fill="#000"/><circle cx="45" cy="33" r="2.2" class="ojo-j"/><circle cx="55" cy="33" r="2.2" class="ojo-j"/></svg>';
+  const CADENA = '<svg class="cadena" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="14" x2="100" y2="86"/><line x1="0" y1="86" x2="100" y2="14"/><g transform="translate(50 50) scale(.32)"><path d="M-22 -4V-22a22 22 0 0 1 44 0V-4" fill="none" stroke="#c9a24b" stroke-width="7"/><rect class="cand" x="-30" y="-6" width="60" height="46" rx="6"/></g></svg>';
+  function decoJinete(p) {
+    const j = J.e.jinete[p];
+    if (!j) return '';
+    return `<div class="jinete-fx">${SILUETA}<i></i><i></i><i></i><b class="jn">${JINETES[j].nombre}</b></div>${j === 'espectro' ? CADENA : ''}`;
+  }
+  function claseJinete(p) {
+    const e = J.e, j = e.jinete[p];
+    if (!j) return '';
+    const velado = j === 'invisible' && e.oculta[p] && M.estadoObjetivo(e, p, true) !== 'hecho';
+    return `con-jinete j-${j}${velado ? ' velado' : ''}`;
+  }
+  const giroEspejo = p => J.e.evento === 'espejo' && reciente('giro' + p) ? 'giro-brillo' : '';
+
+  /* Progreso visual de los objetivos de evento */
+  const COLORES8 = ['#e0524a', '#e8873a', '#e8c13a', '#7ed05a', '#3fc8a0', '#4aa3e8', '#8b7bf0', '#d078e0'];
+  function celdasSaruman(g) {
+    return '<div class="celdas">' + [1, 2, 3, 4, 5, 6, 7, 8].map(r => {
+      const on = g.some(c => valor(c) === r);
+      return `<i class="${on ? 'on' : ''} ${on && reciente('sar' + r) ? 'nueva' : ''}" style="--c:${COLORES8[r - 1]}">${r}</i>`;
+    }).join('') + '</div>';
+  }
+  const ICO = {
+    H: '<svg viewBox="0 0 26 26" class="ico %C"><path d="M1 21C4 10 10 8 14 14C17 9 23 10 25 21Z" fill="#7fb35a" stroke="#2c4a18" stroke-width="1.3"/></svg>',
+    M: '<svg viewBox="0 0 26 26" class="ico %C"><path d="M1 22L10 5L15 14L18 9L25 22Z" fill="#a9a39a" stroke="#3a3630" stroke-width="1.3"/><path d="M10 5L7.6 9.6L10 8.6L12 10Z" fill="#fff"/></svg>',
+    F: '<svg viewBox="0 0 26 26" class="ico %C"><path d="M7 3L1 14H5L1 21H13L9 14H13Z" fill="#3f8a3a" stroke="#143a12" stroke-width="1.1"/><path d="M18 6L12 17H16L12 24H25L21 17H25Z" fill="#2f7330" stroke="#143a12" stroke-width="1.1"/></svg>'
+  };
+  function iconosPuertas(g) {
+    const t = s => g.some(c => c[0] === s);
+    const todos = t('H') && t('M') && t('F');
+    const hechos = ['H', 'M', 'F'].map(s => ICO[s].replace('%C', (t(s) ? 'on' : '') + (t(s) && reciente('pu' + s) ? ' nueva' : '')));
+    const puerta = `<svg class="puerta ${todos ? 'abierta' : ''} ${todos && reciente('puerta') ? 'anima' : ''}" viewBox="0 0 30 36"><path d="M2 36V14a13 13 0 0 1 26 0V36Z" fill="#171008" stroke="#6b5a46" stroke-width="2"/><path class="luz" d="M5 36V15a10 10 0 0 1 20 0V36Z" fill="#ffe28a"/><path class="hoja i" d="M5 36V15a10 10 0 0 1 10-10V36Z" fill="#8a765d" stroke="#2c2216"/><path class="hoja d" d="M15 5a10 10 0 0 1 10 10V36H15Z" fill="#7a6750" stroke="#2c2216"/></svg>`;
+    return `<div class="puertas">${hechos.join('')}${puerta}</div>`;
+  }
+  function ranurasTumba(g) {
+    const vs = [...new Set(g.filter(c => c[0] === 'M').map(valor))].sort((a, b) => a - b);
+    let mejor = [], act = [];
+    for (const v of vs) {
+      act = act.length && v === act[act.length - 1] + 1 ? [...act, v] : [v];
+      if (act.length > mejor.length) mejor = act.slice();
+    }
+    mejor = mejor.slice(0, 4);
+    return `<div class="ranuras ${mejor.length >= 4 ? 'completa' : ''}">` + [0, 1, 2, 3].map(i =>
+      mejor[i] ? `<i class="on ${reciente('tu' + mejor[i]) ? 'nueva' : ''}">${mejor[i]}</i>` : '<i>·</i>').join('') + '</div>';
+  }
+
+  /* Niebla en las Quebradas: mazo oculto bajo la bruma. */
+  function nieblaMazo(d) {
+    return `<div class="abs perdida niebla-mazo" style="left:${d.perdida.x}px;top:${d.perdida.y}px">
+      <div class="pila">${carta('dorso', null)}${carta('dorso', null)}${carta('dorso', null)}</div>
+      <div class="bruma"><i></i><i></i><i></i><i></i></div>
+      <div class="rotulo">Niebla (${J.tumulo} cartas)</div></div>`;
+  }
+  async function nieblaTumulo(P, v) {
+    const m = zona('.niebla-mazo .pila');
+    const hasta = origenJugador(v.p);
+    if (!m || !hasta || !escena.animate) { P.tumulo = 0; return; }
+    const cx = m.x + m.w / 2, cy = m.y + m.h / 2;
+    for (let i = 0; i < 9; i++) {
+      const s = 70 + (i * 23) % 50;
+      const el = pasajero('puff', '', `left:${cx - s / 2 + ((i * 37) % 60) - 30}px;top:${cy - s / 2 + ((i * 53) % 50) - 25}px;width:${s}px;height:${s * .8}px;opacity:0;z-index:32`);
+      el.animate([{ transform: 'scale(.5)', opacity: 0 }, { transform: 'scale(1.2)', opacity: .95, offset: .35 }, { transform: 'scale(2) translateY(-30px)', opacity: 0 }],
+        { duration: 1500, delay: i * 70, fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+    }
+    sonido();
+    await dormir(350);
+    const vuelos = [];
+    for (let i = 0; i < v.k; i++) {
+      vuelos.push(dormir(i * 140).then(() => {
+        const el = pasajero('volando', '<img src="' + ARTE.url('dorso') + '" alt="">', `left:${m.x}px;top:${m.y}px;width:${m.w}px;height:${m.h}px;z-index:34`);
+        const dx = hasta.x + hasta.w / 2 - (m.x + m.w / 2), dy = hasta.y + hasta.h / 2 - (m.y + m.h / 2), s = hasta.w / m.w;
+        sonido();
+        return el.animate([
+          { transform: 'translate(0,0) scale(.9)', opacity: 0, filter: 'blur(6px)' },
+          { transform: `translate(${dx * .15}px,${dy * .15 - 20}px) scale(1.1)`, opacity: 1, filter: 'blur(0)', offset: .25 },
+          { transform: `translate(${dx}px,${dy}px) scale(${s})`, opacity: 0, filter: 'blur(0)' }
+        ], { duration: ritmo() * 1.5, easing: 'ease-in-out', fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+      }));
+    }
+    await Promise.all(vuelos);
+    P.tumulo = 0;
+  }
+
+  /* Intercambios simultáneos: las cartas quedan en el aire y cruzan todas a la vez. */
+  async function dejarEnAire(P, v) {
+    const de = origenJugador(v.de), m = zona('.mesa');
+    if (!de || !m || !escena.animate) return;
+    P.aire = P.aire || [];
+    const n = P.aire.length, w = 52, h = 73;
+    const cx = m.x + m.w / 2, cy = m.y + m.h / 2, fx = de.x + de.w / 2, fy = de.y + de.h / 2;
+    const x = fx + (cx - fx) * 0.7 + ((n % 4) - 1.5) * 22, y = fy + (cy - fy) * 0.7 + (Math.floor(n / 4) % 3) * 14 - 14;
+    const el = pasajero('volando aire', `<img src="${ARTE.url(v.a === YO ? v.c : 'dorso')}" alt="">`, `left:${x - w / 2}px;top:${y - h / 2}px;width:${w}px;height:${h}px`);
+    P.aire.push({ el, x, y, w, a: v.a });
+    sonido();
+    try {
+      await el.animate([{ transform: `translate(${fx - x}px,${fy - y}px) scale(${de.w / w})`, opacity: .9 }, { transform: 'none', opacity: 1 }],
+        { duration: ritmo() * 0.8, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'backwards' }).finished;
+      el.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(-5px)' }], { duration: 900, direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' });
+    } catch { /* cancelada */ }
+  }
+  async function soltarAire(P) {
+    const L = P.aire || [];
+    P.aire = [];
+    if (!L.length) return;
+    sonido();
+    await Promise.all(L.map((t, i) => {
+      t.el.getAnimations().forEach(a => a.cancel());
+      const hasta = origenJugador(t.a);
+      if (!hasta) { t.el.remove(); return null; }
+      const dx = hasta.x + hasta.w / 2 - t.x, dy = hasta.y + hasta.h / 2 - t.y;
+      return t.el.animate([
+        { transform: 'none', opacity: 1 },
+        { transform: `translate(${dx * .5}px,${dy * .5 - 26}px) scale(1.25) rotate(${i % 2 ? -8 : 8}deg)`, opacity: 1, offset: .5 },
+        { transform: `translate(${dx}px,${dy}px) scale(${hasta.w / t.w})`, opacity: t.a === YO ? 1 : 0 }
+      ], { duration: ritmo() * 1.3, easing: 'cubic-bezier(.25,.8,.3,1)', delay: i * 20, fill: 'forwards' }).finished.then(() => t.el.remove(), () => t.el.remove());
+    }));
+  }
+  // Elrond: flechas circulares hacia la derecha.
+  async function circuloDerecha() {
+    const m = zona('.mesa');
+    if (!m || !escena.animate) return;
+    const R = 80, arcos = [0, 1, 2, 3].map(k => {
+      const a0 = (k * 90 - 35 - 90) * Math.PI / 180, a1 = (k * 90 + 35 - 90) * Math.PI / 180;
+      const x0 = R * Math.cos(a0), y0 = R * Math.sin(a0), x1 = R * Math.cos(a1), y1 = R * Math.sin(a1);
+      const tx = -Math.sin(a1), ty = Math.cos(a1), nx = Math.cos(a1), ny = Math.sin(a1);
+      const pts = `${x1 + tx * 14},${y1 + ty * 14} ${x1 + nx * 9},${y1 + ny * 9} ${x1 - nx * 9},${y1 - ny * 9}`;
+      return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}"/><polygon points="${pts}"/>`;
+    }).join('');
+    const r = Math.min(m.w, m.h) * 0.56, cx = m.x + m.w / 2, cy = m.y + m.h / 2;
+    const el = pasajero('giro-flechas', `<svg viewBox="-100 -100 200 200"><g>${arcos}</g></svg>`, `left:${cx - r}px;top:${cy - r}px;width:${2 * r}px;height:${2 * r}px;opacity:0`);
+    sonido();
+    const dur = J && J.atrasado ? 500 : 1700;
+    try {
+      el.animate([{ opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: dur, fill: 'forwards' });
+      await el.animate([{ transform: 'rotate(0deg) scale(.85)' }, { transform: 'rotate(120deg) scale(1)' }], { duration: dur, easing: 'ease-in-out', fill: 'forwards' }).finished;
+    } catch { /* cancelada */ }
+    el.remove();
+  }
+
+  /* Puente de Khazad-dûm */
+  function barraBalrog(d, P) {
+    if (!P.balrogVis || !P.balrogVis.length) return '';
+    const meta = P.balrogVis.reduce((s, c) => s + valor(c), 0);
+    const cs = P.mostrarBaza ? P.mostrarBaza.cartas.map(j => j.c) : P.mesa.map(j => j.c);
+    const suma = cs.reduce((s, c) => s + valor(c), 0);
+    const r = Math.min(1, suma / meta), est = r >= .75 ? 'cerca' : (r >= .5 ? 'medio' : '');
+    const llamas = Array.from({ length: 9 }, (_, i) => `<b style="left:${(i + .5) * 100 / 9}%;animation-delay:${(i * 97) % 500}ms"></b>`).join('');
+    return `<div class="abs balrog-barra ${est} ${suma >= meta ? 'ok' : ''}" style="left:${Math.min(d.extra.x - 25, ancho - 174)}px;top:${d.extra.y + (vertical ? 106 : 112)}px">
+      <div class="llamas-b">${llamas}</div><div class="relleno" style="width:${Math.round(r * 100)}%"></div><div class="txt">Jugado ${suma} / Balrog ${meta}</div></div>`;
+  }
+  async function romperPuente() {
+    if (!escena.animate) return;
+    const wB = vertical ? 600 : 900, n = 9, y = vertical ? Math.round(alto * 0.42) : 250;
+    const raiz = pasajero('puente-fx', '<u></u>' + Array.from({ length: n }, (_, i) => `<i style="left:${i * 100 / n}%;width:${100 / n}%"></i>`).join(''),
+      `left:${(ancho - wB) / 2}px;top:${y}px;width:${wB}px;height:70px;opacity:0`);
+    sonido();
+    raiz.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: 'forwards' });
+    await dormir(500);
+    tono(70, 32, 1.4, 'sawtooth', .3);
+    raiz.querySelector('u').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900, fill: 'forwards' });
+    raiz.animate([{ transform: 'translate(0,0)' }, { transform: 'translate(-4px,3px)' }, { transform: 'translate(5px,-3px)' }, { transform: 'translate(-3px,2px)' }, { transform: 'translate(0,0)' }], { duration: 350, iterations: 2 });
+    await dormir(500);
+    const piezas = [...raiz.querySelectorAll('i')];
+    await Promise.all(piezas.map((el, i) => {
+      const lejos = Math.abs(i - (n - 1) / 2);
+      return el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${(i - 4) * 10}px,${vertical ? 700 : 520}px) rotate(${(i % 2 ? 1 : -1) * (20 + i * 7)}deg)`, opacity: .2 }],
+        { duration: 1100, delay: (4 - lejos) * 90, easing: 'cubic-bezier(.5,0,1,.6)', fill: 'forwards' }).finished.catch(() => {});
+    }));
+    await dormir(250);
+    raiz.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'forwards' }).finished.then(() => raiz.remove(), () => raiz.remove());
+  }
+
+  /* Ruptura de la Comunidad: selección de grupo con la grieta en medio y transición al elegir. */
+  function seleccionGrupo(e) {
+    const cap = CAPITULOS[e.capitulo - 1];
+    const mitades = cap.grupos.map((gr, i) => {
+      const hecho = e.progreso.grupos.includes(i);
+      return `<div class="mitad m${i} ${hecho ? 'hecho' : ''}"><h4>Grupo ${i + 1}${hecho ? ' ✔' : ''}</h4><div class="fila-g">${gr.personajes.map(id => carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`)).join('')}</div></div>`;
+    });
+    return `<div class="ruptura-sel">${mitades[0]}<div class="grieta-sel"></div>${mitades[1]}</div>`;
+  }
+  async function animarRuptura(g) {
+    if (!escena.animate) return;
+    const v = vertical, cap = CAPITULOS[J.e.capitulo - 1];
+    const nombresG = cap.grupos[g].personajes.map(id => PERSONAJES[id].nombre.split(' ')[0]).join(', ');
+    const raiz = pasajero('rup', `<div class="mitad ${v ? 'arriba' : 'izq'}"></div><div class="mitad ${v ? 'abajo' : 'der'}"></div>
+      <div class="rotulo-g">Grupo ${g + 1}<div style="font-size:20px;margin-top:6px">${nombresG}</div></div>`);
+    sonido();
+    tono(90, 40, .9, 'sawtooth', .25);
+    const [a, b] = raiz.querySelectorAll('.mitad'), rot = raiz.querySelector('.rotulo-g');
+    await dormir(900);
+    const sale = (el, dx, dy) => el.animate([{ transform: 'none' }, { transform: `translate(${dx}px,${dy}px)` }], { duration: 1100, easing: 'cubic-bezier(.6,0,.9,.4)', fill: 'forwards' }).finished.catch(() => {});
+    rot.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
+    await Promise.all(v ? [sale(a, 0, -alto), sale(b, 0, alto)] : [sale(a, -ancho, 0), sale(b, ancho, 0)]);
+    raiz.remove();
+  }
+
+  /* Efectos genéricos: ondas, destellos, chispas */
+  function onda(r, tipo = 'rio', n = 3) {
+    if (!r || !escena.animate) return Promise.resolve();
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, base = Math.max(r.w, r.h, 60);
+    return Promise.all(Array.from({ length: n }, (_, i) => {
+      const el = pasajero('onda ' + tipo, '', `left:${cx - base / 2}px;top:${cy - base / 2}px;width:${base}px;height:${base}px`);
+      return el.animate([{ transform: 'scale(.3)', opacity: .9 }, { transform: 'scale(2.8)', opacity: 0 }], { duration: 1100, delay: i * 240, easing: 'ease-out', fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+    }));
+  }
+  function destello(r, tipo = 'oro') {
+    if (!r || !escena.animate) return Promise.resolve();
+    const el = pasajero('destello ' + tipo, '<i></i>', `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`);
+    el.animate([{ opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: 1300, fill: 'forwards' });
+    return el.firstChild.animate([{ transform: 'translateX(-130%) skewX(-20deg)' }, { transform: 'translateX(300%) skewX(-20deg)' }], { duration: 1100, easing: 'ease-in-out', fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+  }
+  function chispas(r, n = 26) {
+    if (!r || !escena.animate) return Promise.resolve();
+    return Promise.all(Array.from({ length: n }, (_, i) => {
+      const x = r.x + ((i * 97) % 100) / 100 * r.w, y = r.y + ((i * 53) % 100) / 100 * r.h, s = 8 + (i * 7) % 12;
+      const el = pasajero('chispa', '', `left:${x}px;top:${y}px;width:${s}px;height:${s}px;opacity:0`);
+      return el.animate([{ transform: 'translateY(0) scale(.3) rotate(0deg)', opacity: 0 }, { opacity: 1, offset: .25 },
+        { transform: `translate(${((i * 31) % 80) - 40}px,${-40 - (i * 17) % 90}px) scale(1.2) rotate(${(i % 2 ? 1 : -1) * 160}deg)`, opacity: 0 }],
+      { duration: 900 + (i * 61) % 700, delay: (i * 43) % 500, fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+    }));
+  }
+
+  /* Sonidos sintetizados (Web Audio): cuerno, campanillas, retumbar */
+  function tono(f0, f1, dur, tipo = 'sine', vol = .2, retardo = 0) {
+    if (!ajustes.sonidos) return;
+    const ctx = contextoAudio();
+    if (!ctx) return;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    const t = ctx.currentTime + retardo, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = tipo;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.04, dur / 3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function campanillas(notas = [1319, 1760, 2093]) { notas.forEach((f, i) => tono(f, f, 1.1, 'sine', .12, i * 0.11)); }
+  function cuernoSonido() {
+    if (!ajustes.sonidos) return;
+    const ctx = contextoAudio();
+    if (!ctx) return;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    const t = ctx.currentTime, out = ctx.createGain(), filtro = ctx.createBiquadFilter(), vib = ctx.createOscillator(), vibG = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(.32, t + .15);
+    out.gain.setValueAtTime(.32, t + 1.5);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+    filtro.type = 'lowpass';
+    filtro.frequency.setValueAtTime(450, t);
+    filtro.frequency.linearRampToValueAtTime(1700, t + .6);
+    filtro.frequency.linearRampToValueAtTime(900, t + 2.2);
+    vib.frequency.value = 5.5; vibG.gain.setValueAtTime(0, t); vibG.gain.linearRampToValueAtTime(3.5, t + 1.2);
+    vib.connect(vibG);
+    [[1, .6], [2.005, .25], [.5, .35]].forEach(([m, v]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(196 * m, t);
+      o.frequency.setValueAtTime(196 * m, t + .75);
+      o.frequency.linearRampToValueAtTime(293.66 * m, t + .85);
+      vibG.connect(o.frequency);
+      g.gain.value = v;
+      o.connect(g); g.connect(filtro);
+      o.start(t); o.stop(t + 2.5);
+    });
+    filtro.connect(out); out.connect(ctx.destination);
+    vib.start(t); vib.stop(t + 2.5);
+  }
+  function brilloMithril(p) {
+    const r = zona(`[data-panel="${p}"]`);
+    destello(r, 'plata');
+    onda(origenJugador(p), 'plata', 2);
+    if (escena.animate) {
+      const el = pasajero('flash-plata');
+      el.animate([{ opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 0 }], { duration: 1100, fill: 'forwards' }).finished.then(() => el.remove(), () => el.remove());
+    }
+    campanillas([1568, 2093, 2637]);
   }
 
   /* ---------- ventanas ---------- */
@@ -1936,6 +2307,7 @@
     YO = m.asiento;
     RED_J.cola = [];
     const previo = J;
+    limpiarAmbiente();
     J = {
       e: m.e, activa: true, prueba: false, nombres: m.nombres, humanos: m.humanos || [],
       registro: previo ? previo.registro : [], mensaje: '', botones: [], sel: null, nuevas: [],
@@ -1987,6 +2359,8 @@
   window.__juego = () => J; // para pruebas
   window.__derrota = () => derrotaVisual(); // para pruebas
   window.__sauce = c => animarSauce(c); // para pruebas
+  window.__pintar = () => pintar(); // para pruebas
+  window.__fx = { onda, destello, chispas, cuernoSonido, romperPuente, animarRuptura: g => animarRuptura(g), brilloMithril, circuloDerecha, campanillas, tono, dejarEnAire: (v) => dejarEnAire(J, v), soltarAire: () => soltarAire(J), nieblaTumulo: (v) => nieblaTumulo(J, v), zona, origenJugador }; // para pruebas
   window.__red = RED_J;
   ARTE.iniciar().then(() => {
     fondo(); portada();
