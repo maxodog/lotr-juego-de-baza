@@ -33,7 +33,7 @@
     leer() { try { return JSON.parse(localStorage.getItem('lotr-bazas')) || {}; } catch { return {}; } },
     guardar(d) { try { localStorage.setItem('lotr-bazas', JSON.stringify(d)); } catch { /* sin almacenamiento */ } }
   };
-  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Normal', voz: true, musica: true, sonidos: true, superados: [], progreso: {}, juego: 'comunidad', juegos: {}, ...memoria.leer() };
+  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Normal', voz: true, musica: true, sonidos: true, superados: [], conReal: [], progreso: {}, juego: 'comunidad', juegos: {}, libre: false, ...memoria.leer() };
   if (!ajustes.juegos) ajustes.juegos = {};
   if (ajustes.juego !== 'torres') ajustes.juego = 'comunidad';
   enlazar(ajustes.juego); JUEGO_AJ = ajustes.juego;
@@ -43,19 +43,42 @@
   if (!ajustes.progreso) ajustes.progreso = {};
   // Cada juego guarda aparte su capítulo, capítulos superados y progreso; los de arriba son los del juego activo.
   const guardarAjustes = () => {
-    ajustes.juegos[JUEGO_AJ] = { capitulo: ajustes.capitulo, superados: ajustes.superados, progreso: ajustes.progreso };
+    ajustes.juegos[JUEGO_AJ] = { capitulo: ajustes.capitulo, superados: ajustes.superados, conReal: ajustes.conReal, progreso: ajustes.progreso };
     ajustes.juego = JUEGO_AJ;
     memoria.guardar(ajustes);
   };
   function cambiarJuego(j) {
     if (j === JUEGO_AJ) { enlazar(j); return; }
-    ajustes.juegos[JUEGO_AJ] = { capitulo: ajustes.capitulo, superados: ajustes.superados, progreso: ajustes.progreso };
-    const g = ajustes.juegos[j] || { capitulo: 1, superados: [], progreso: {} };
-    ajustes.capitulo = g.capitulo; ajustes.superados = g.superados; ajustes.progreso = g.progreso;
+    ajustes.juegos[JUEGO_AJ] = { capitulo: ajustes.capitulo, superados: ajustes.superados, conReal: ajustes.conReal, progreso: ajustes.progreso };
+    const g = ajustes.juegos[j] || { capitulo: 1, superados: [], conReal: [], progreso: {} };
+    ajustes.capitulo = g.capitulo; ajustes.superados = g.superados; ajustes.conReal = g.conReal || []; ajustes.progreso = g.progreso;
+    if (!capituloAbierto(ajustes.capitulo)) ajustes.capitulo = ultimoAbierto();
     JUEGO_AJ = j;
     enlazar(j);
     guardarAjustes();
   }
+
+  function avisoBloqueo(i) {
+    const c = CAPITULOS[i - 1];
+    ventana(`<div class="caja"><h2>Capítulo ${c.n} cerrado</h2>
+      <p>Los capítulos se abren de a uno: para jugar el ${c.n} hay que superar antes el ${CAPITULOS[i - 2].n}
+      <b>en línea, con al menos otra persona</b>. Las partidas contra bots sirven para practicar, pero no abren capítulos.</p>
+      <div class="fila"><button data-act="cerrar">Entendido</button></div></div>`, menu);
+  }
+
+  function avisoJuegoCerrado() {
+    ventana(`<div class="caja"><h2>Las Dos Torres está cerrado</h2>
+      <p>Se abre al terminar <b>La Comunidad del Anillo</b>: hay que superar el capítulo 18 en línea, con al menos otra persona.</p>
+      <div class="fila"><button data-act="cerrar">Entendido</button></div></div>`, () => elegirJuego(destinoActual));
+  }
+
+  /* ---------- Desbloqueos ----------
+     Un capítulo se abre al superar el anterior jugando en línea con al menos otra persona.
+     Las Dos Torres se abren al terminar así el capítulo 18 de La Comunidad. */
+  const conRealDe = j => (j === JUEGO_AJ ? ajustes.conReal : ((ajustes.juegos[j] || {}).conReal || [])) || [];
+  const capituloAbierto = i => ajustes.libre || i === 1 || conRealDe(JUEGO_AJ).includes(i - 1);
+  const ultimoAbierto = () => { let i = 1; while (capituloAbierto(i + 1)) i++; return i; };
+  const juegoAbierto = j => ajustes.libre || j === 'comunidad' || conRealDe('comunidad').includes(18);
 
   let J = null;          // partida en curso
   let manejadores = {};  // acciones de los botones visibles
@@ -564,6 +587,8 @@
     const bots = n - humanos;
     return `${humanos} personas ${bots ? `+ ${bots} bot${bots > 1 ? 's' : ''}` : '(sin bots)'}`;
   }
+  let golpesVersion = 0, ultimoGolpe = 0;
+
   // Pantalla de inicio: elegir entre bots y juego en línea.
   function portada() {
     if (JUEGO !== JUEGO_AJ) enlazar(JUEGO_AJ);
@@ -572,7 +597,17 @@
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
     redibujar = () => { if (modal.classList.contains('oculto')) portada(); };
     if (RED_J.rol) cerrarSala();
-    manejadores = { bots: () => elegirJuego('bots'), enLinea: () => sala(), _enLinea: () => sala(), musica: () => { alternarMusica(); portada(); } };
+    manejadores = {
+      bots: () => elegirJuego('bots'), enLinea: () => sala(), _enLinea: () => sala(),
+      musica: () => { alternarMusica(); portada(); },
+      // Cinco toques seguidos en la versión: modo libre, para probar capítulos sin desbloquearlos.
+      ver: () => {
+        const t = performance.now();
+        golpesVersion = t - ultimoGolpe > 1500 ? 1 : golpesVersion + 1;
+        ultimoGolpe = t;
+        if (golpesVersion >= 5) { golpesVersion = 0; ajustes.libre = !ajustes.libre; guardarAjustes(); portada(); }
+      }
+    };
     poner('menu');
     vista.innerHTML = `
       <div class="portada inicio" style="${fondoInicio()}">
@@ -585,7 +620,7 @@
           <button class="grande" data-act="bots">Jugar con bots</button>
           <button class="grande sec" data-act="enLinea">Jugar en línea</button>
         </div>
-        <div class="pie">Beta · juego cooperativo · versión ${VERSION}</div>
+        <div class="pie" data-act="ver">Beta · juego cooperativo · versión ${VERSION}${ajustes.libre ? ' · modo libre' : ''}</div>
       </div>`;
   }
 
@@ -595,22 +630,24 @@
   };
 
   // Elegir expansión tocando su carátula. destino: 'bots' o 'sala'.
+  let destinoActual = 'bots';
   function elegirJuego(destino) {
+    destinoActual = destino;
     cerrarModal();
     redibujar = () => { if (modal.classList.contains('oculto')) elegirJuego(destino); };
     manejadores = {
-      elegir: id => { cambiarJuego(id); if (destino === 'sala') crearSala(); else menu(); },
+      elegir: id => { if (!juegoAbierto(id)) return avisoJuegoCerrado(); cambiarJuego(id); if (destino === 'sala') crearSala(); else menu(); },
       volver: () => { if (destino === 'sala') { cerrarSala(); sala(); } else portada(); },
       musica: () => { alternarMusica(); elegirJuego(destino); }
     };
     vista.innerHTML = `
-      <div class="portada eleccion" style="${fondoInicio()}">
+      <div class="portada elige-juego" style="${fondoInicio()}">
         <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
         <h1 class="titulo-eleccion">${destino === 'sala' ? 'Expansión de la sala' : 'Elige la expansión'}</h1>
         <div class="juegos">${JUEGOS.map((g, i) => `
-          <div class="juego-caja" data-act="elegir:${g.id}" style="animation-delay:${120 + i * 120}ms">
-            <div class="tapa"><img src="${ARTE.url(g.img)}" alt=""></div>
-            <span>${g.detalle}</span>
+          <div class="juego-caja ${juegoAbierto(g.id) ? '' : 'cerrado'}" data-act="elegir:${g.id}" style="animation-delay:${120 + i * 120}ms">
+            <div class="tapa"><img src="${ARTE.url(g.img)}" alt="">${juegoAbierto(g.id) ? '' : '<div class="candado">🔒</div>'}</div>
+            <span>${juegoAbierto(g.id) ? g.detalle : 'Se abre al terminar La Comunidad'}</span>
           </div>`).join('')}</div>
         <div class="fila"><button class="sec" data-act="volver">Volver</button></div>
       </div>`;
@@ -628,6 +665,8 @@
 
   function menu() {
     if (JUEGO !== JUEGO_AJ) enlazar(JUEGO_AJ);
+    if (!Array.isArray(ajustes.conReal)) ajustes.conReal = [];
+    if (!capituloAbierto(ajustes.capitulo)) { ajustes.capitulo = ultimoAbierto(); guardarAjustes(); }
     if (J) J.activa = false;
     J = null;
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
@@ -640,6 +679,7 @@
     manejadores = {
       cap: n => {
         const nuevo = Math.max(1, Math.min(CAPITULOS.length, +n));
+        if (!capituloAbierto(nuevo)) return avisoBloqueo(nuevo);
         if (nuevo === ajustes.capitulo) return;
         omitirRelato = 0;
         dirMenu = nuevo > ajustes.capitulo ? 1 : -1;
@@ -648,7 +688,7 @@
       jug: n => { ajustes.jugadores = +n; guardarAjustes(); menu(); },
       vel: v => { ajustes.velocidad = v; guardarAjustes(); menu(); },
       fin: () => { ajustes.finAnticipado = !ajustes.finAnticipado; guardarAjustes(); menu(); },
-      comenzar: () => { if (performance.now() - ultimoDeslizar > 500) comenzarCapitulo(false); },
+      comenzar: () => { if (!capituloAbierto(ajustes.capitulo)) return avisoBloqueo(ajustes.capitulo); if (performance.now() - ultimoDeslizar > 500) comenzarCapitulo(false); },
       reiniciar: () => { delete ajustes.progreso[ci]; guardarAjustes(); omitirRelato = ci; menu(); },
       reglas: () => reglas(),
       cargar: () => elegirPaquete(),
@@ -688,7 +728,7 @@
         const arch = TT() ? 'mis-cartas-torres.json' : 'mis-cartas.json', tope = TT() ? 199 : 169;
         return `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad(j)} de ${tope}). <u>Toca aquí para cargar el ${arch} nuevo.</u></div>`;
       })()}
-      <div class="capitulos-num ${CAPITULOS.length > 18 ? 'largo' : ''}">${CAPITULOS.map((k, i) => `<button class="num ${i + 1 === ci ? 'sel' : ''} ${ajustes.superados.includes(i + 1) ? 'ok' : ''} ${ajustes.progreso[i + 1] ? 'curso' : ''}" data-act="cap:${i + 1}">${k.n}</button>`).join('')}</div>
+      <div class="capitulos-num ${CAPITULOS.length > 18 ? 'largo' : ''}">${CAPITULOS.map((k, i) => `<button class="num ${i + 1 === ci ? 'sel' : ''} ${ajustes.superados.includes(i + 1) ? 'ok' : ''} ${ajustes.progreso[i + 1] ? 'curso' : ''} ${capituloAbierto(i + 1) ? '' : 'cerrado'}" data-act="cap:${i + 1}">${capituloAbierto(i + 1) ? k.n : '🔒'}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>
           <div class="seg">${[3, 4].map(n => `<button class="${ajustes.jugadores === n ? 'activo' : ''}" data-act="jug:${n}">${etiquetaParticipantes(n)}</button>`).join('')}</div></div>
@@ -1385,6 +1425,17 @@
     // Asedio del Abismo de Helm: si se pierde el capítulo, se empieza de nuevo.
     const asedio = TT() && !!cap.rondas;
     const capPerdido = asedio && !r.capituloGanado && (!!r.derrota || pr.rondas >= cap.rondas);
+    // Superar el capítulo con al menos otra persona real abre el siguiente (también para los invitados).
+    if (r.capituloGanado && (J.humanos || []).length >= 2) {
+      if (JUEGO === JUEGO_AJ) {
+        if (!ajustes.conReal.includes(e.capitulo)) ajustes.conReal.push(e.capitulo);
+      } else {
+        const g = ajustes.juegos[JUEGO] = ajustes.juegos[JUEGO] || { capitulo: 1, superados: [], conReal: [], progreso: {} };
+        g.conReal = g.conReal || [];
+        if (!g.conReal.includes(e.capitulo)) g.conReal.push(e.capitulo);
+      }
+      guardarAjustes();
+    }
     if (invitado) { /* el progreso lo guarda el anfitrión */ } else if (r.capituloGanado) {
       if (!ajustes.superados.includes(e.capitulo)) ajustes.superados.push(e.capitulo);
       delete ajustes.progreso[e.capitulo];
