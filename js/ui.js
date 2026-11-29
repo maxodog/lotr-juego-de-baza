@@ -1353,7 +1353,7 @@
     const fasesJuego = e.fase === 'jugar' || e.fase === 'fin' || e.fase === 'lider';
     vista.innerHTML = `
       <div class="barra">
-        <div class="nombre">Cap. ${cap.n}${vertical ? '' : ': ' + cap.titulo}${cap.larga || cap.grupos ? ` · R${ronda}` : ''} · ${fasesJuego ? `Baza ${Math.min(e.totalBazas, e.numBaza + (J.mostrarBaza || e.fase === 'fin' ? 0 : 1))}/${e.totalBazas}` : 'Preparación'}${J.prueba ? ' · Prueba' : ''}</div>
+        <div class="nombre">Cap. ${cap.n}${vertical ? '' : ': ' + cap.titulo}${cap.larga || cap.grupos ? ` · R${ronda}` : ''} · ${fasesJuego ? `Baza ${Math.min(e.totalBazas, e.numBaza + (J.mostrarBaza || e.fase === 'fin' ? 0 : 1))}/${e.totalBazas}` : 'Preparación'}${e.evento === 'bosque' && fasesJuego && e.numBaza - e.bazas.reduce((a, b) => a + b, 0) > 0 ? ` · Sauce ${e.numBaza - e.bazas.reduce((a, b) => a + b, 0)}` : ''}${J.prueba ? ' · Prueba' : ''}</div>
         ${evCarta}
         <button class="sec hamburguesa" data-act="opciones" aria-label="Menú"><span></span><span></span><span></span></button>
       </div>
