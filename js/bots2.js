@@ -247,7 +247,9 @@
     const id = e.personajes[p];
     const q = quiereBase(e, p, [c]);
     if (esTorre(c)) return q > 0 ? 6 : -6;
-    if (esOrco(c) || esHar(c)) return (id === 'eomer' || id === 'legolasc' || id === 'gimlic') ? 2 : -1.5;
+    // Un Orco en la mano propia nunca se puede ganar: hay que jugarlo y lo gana otro.
+    // Quien los necesita los quiere en la mano de los demás, así que no se los pasen.
+    if (esOrco(c) || esHar(c)) return (id === 'eomer' || id === 'legolasc' || id === 'gimlic') ? (q > 0.5 ? -9 : -2.5) : -1.5;
     if (esCans(c)) return id === 'gollumA' ? 1 : -3;
     const v = rg(c);
     if (c === 'R1') return q > 0 ? 6 : -2;
