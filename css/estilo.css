@@ -636,3 +636,14 @@ input { user-select: text; -webkit-user-select: text; font-family: var(--texto);
 
 #fx-bajo .grieta.h { width: 100%; }
 #fx-bajo .grieta.v { height: 100%; }
+
+/* Reglas especiales: texto más grande */
+.reglas-previas .scroll { font-size: 21px; line-height: 1.35; }
+.reglas-previas .evento.sin-accion b { font-size: 25px; }
+.reglas-previas h3 { font-size: 25px; }
+.vertical .reglas-previas .scroll { font-size: 27px; line-height: 1.35; }
+.vertical .reglas-previas .evento.sin-accion b { font-size: 31px; }
+.vertical .reglas-previas h3 { font-size: 31px; }
+.vertical .reglas-previas .evento.sin-accion .carta { width: 190px; height: 266px; }
+.reglas-previas .evento.sin-accion p { font-size: 21px; line-height: 1.35; }
+.vertical .reglas-previas .evento.sin-accion p { font-size: 27px; line-height: 1.35; }
