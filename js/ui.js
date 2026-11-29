@@ -1597,6 +1597,7 @@
     if (efectoActivo) { efectoActivo(); efectoActivo = null; }
     efectos.innerHTML = '';
     efectos.className = 'oculto';
+    escena.classList.remove('derrota-on');
   }
   function confeti(cantidad) {
     limpiarEfectos();
@@ -1647,6 +1648,7 @@
   function derrotaVisual() {
     limpiarEfectos();
     efectos.className = 'derrota';
+    escena.classList.add('derrota-on');
     const llamas = Array.from({ length: vertical ? 14 : 22 }, (_, i) =>
       `<i style="left:${(i + 0.5) * (100 / (vertical ? 14 : 22))}%;animation-delay:${(i * 137) % 900}ms;animation-duration:${900 + (i * 211) % 700}ms;height:${90 + (i * 53) % 110}px"></i>`).join('');
     if (ARTE.tiene('efecto_ojo') && ARTE.tiene('efecto_fuego')) {
