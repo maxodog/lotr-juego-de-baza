@@ -626,7 +626,12 @@
           <div><b>Evento:</b> ${evento}</div>${regalos ? `<div><b>Regalos:</b> ${regalos}</div>` : ''}</div>${avance}</div>
         </div>
       </div>
-      ${!TT() && ARTE.conPaquete('comunidad') && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad('comunidad')} de 166). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
+      ${(() => {
+        const j = TT() ? 'torres' : 'comunidad';
+        if (!ARTE.conPaquete(j) || !ARTE.incompleto(j)) return '';
+        const arch = TT() ? 'mis-cartas-torres.json' : 'mis-cartas.json', tope = TT() ? 199 : 166;
+        return `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad(j)} de ${tope}). <u>Toca aquí para cargar el ${arch} nuevo.</u></div>`;
+      })()}
       <div class="capitulos-num ${CAPITULOS.length > 18 ? 'largo' : ''}">${CAPITULOS.map((k, i) => `<button class="num ${i + 1 === ci ? 'sel' : ''} ${ajustes.superados.includes(i + 1) ? 'ok' : ''} ${ajustes.progreso[i + 1] ? 'curso' : ''}" data-act="cap:${i + 1}">${k.n}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>

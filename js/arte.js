@@ -246,7 +246,9 @@
     enCarpeta: () => carpeta,
     conPaquete: juego => (juego ? Object.keys(porJuego[juego]).length > 0 : Object.keys(paquete).length > 0),
     cantidad: juego => (juego ? Object.keys(porJuego[juego]).length : Object.keys(paquete).length),
-    incompleto: () => ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 'efecto_ojo'].some(k => !paquete[k]),
+    incompleto: juego => (juego === 'torres'
+      ? ['tt_portada', 'tt_libro36', 'tt_relato36', 'tt_p_shagrat', 'tt_efecto_ojo', 'tt_efecto_fuego'].some(k => !porJuego.torres[k])
+      : ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 'efecto_ojo'].some(k => !porJuego.comunidad[k])),
     tiene: k => !!paquete[k] || (carpeta && !k.startsWith('tt_')),
     url(k) {
       if (paquete[k]) return paquete[k];
