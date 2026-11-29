@@ -115,12 +115,21 @@
     paquete = {};
     for (const k in blobs) paquete[k] = URL.createObjectURL(blobs[k]);
   }
+  const TIPOS = ['image/jpeg', 'image/png', 'image/gif', 'audio/mpeg'];
+  // Decodifica un archivo del paquete sin expresiones regulares sobre los datos y por trozos (menos memoria en iPhone).
   function aBlob(dato) {
-    const m = /^data:(image\/jpeg|image\/png|image\/gif|audio\/mpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dato);
-    if (!m) throw new Error('Contenido no válido');
-    const bin = atob(m[2]), bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new Blob([bytes], { type: m[1] });
+    const i = dato.indexOf(',');
+    const cab = dato.slice(0, i);
+    const tipo = TIPOS.find(t => cab === `data:${t};base64`);
+    if (i < 0 || !tipo) throw new Error('Contenido no válido');
+    const partes = [], TROZO = 3 * 65536; // múltiplo de 4 caracteres base64
+    for (let k = i + 1; k < dato.length; k += TROZO * 4 / 3) {
+      const bin = atob(dato.slice(k, k + TROZO * 4 / 3));
+      const bytes = new Uint8Array(bin.length);
+      for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+      partes.push(bytes);
+    }
+    return new Blob(partes, { type: tipo });
   }
 
   window.ARTE = {
@@ -145,8 +154,13 @@
     },
     async cargar(archivo) {
       const datos = JSON.parse(await archivo.text());
+      const lista = datos.archivos || {};
       const blobs = {};
-      for (const [k, v] of Object.entries(datos.archivos || {})) blobs[k] = aBlob(v);
+      for (const k of Object.keys(lista)) {
+        blobs[k] = aBlob(lista[k]);
+        delete lista[k]; // libera memoria a medida que se decodifica
+        if (Object.keys(blobs).length % 20 === 0) await new Promise(r => setTimeout(r, 0));
+      }
       if (!blobs.dorso) throw new Error('No es un paquete de cartas');
       usar(blobs);
       try { await almacen('readwrite', s => s.put(blobs, 'paquete')); return true; } catch { return false; }

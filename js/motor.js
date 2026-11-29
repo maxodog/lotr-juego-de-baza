@@ -509,6 +509,7 @@
   function cerrarBaza(e, ev) {
     let gan = ganadorBaza(e.baza, e);
     const cartas = e.baza.map(j => j.c);
+    const revelada = e.revelada;
     if (e.revelada) {
       const jg = e.baza.find(j => j.p === gan);
       if (!(jg.c === 'R1' && jg.ganar) && valor(e.revelada) > valor(jg.c)) gan = null;
@@ -531,7 +532,7 @@
     else { e.ganadas[gan].push(...cartas); e.bazas[gan]++; }
     e.ultima = reg;
     e.baza = [];
-    ev.push({ t: 'baza', p: gan, cartas: reg.cartas, numero: e.numBaza, rev: gan === null ? e.revelada : null });
+    ev.push({ t: 'baza', p: gan, cartas: reg.cartas, numero: e.numBaza, rev: gan === null ? revelada : null });
     if (balrog) { derrotar(e, ev, 'balrog'); return; }
     if (e.numBaza >= e.totalBazas) { terminar(e, ev, false); return; }
     if (gan !== null) e.lider = gan;
@@ -835,7 +836,7 @@
         moverCarta(e, ac.c, p, ac.a);
         if (t.simultaneo) e.bloqueadas.push(ac.c);
         t.dados.push({ a: ac.a, c: ac.c });
-        ev.push({ t: 'dar', de: p, a: ac.a, c: ac.c });
+        ev.push({ t: 'dar', de: p, a: ac.a, c: ac.c, sim: !!t.simultaneo });
         if (t.cada) { t.destinos = t.destinos.filter(x => x !== ac.a); if (t.destinos.length) break; }
         if (t.devolucion) {
           const pasos = t.dados.map(d => ({ tipo: 'devolver', p: d.a, a: p, recibida: d.c, simultaneo: t.simultaneo }));
@@ -848,7 +849,7 @@
       case 'devolver':
         moverCarta(e, ac.c, p, t.a);
         if (t.simultaneo) e.bloqueadas.push(ac.c);
-        ev.push({ t: 'devolver', de: p, a: t.a, c: ac.c });
+        ev.push({ t: 'devolver', de: p, a: t.a, c: ac.c, sim: !!t.simultaneo });
         terminarTarea(e, ev);
         break;
       case 'repetir':

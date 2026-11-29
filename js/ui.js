@@ -577,8 +577,8 @@
         const quedo = await ARTE.cargar(campo.files[0]);
         fondo(); menu();
         if (!quedo) ventana('<div class="caja"><div>Cartas cargadas, pero este navegador no permite guardarlas: habrá que cargarlas de nuevo al volver.</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>');
-      } catch {
-        ventana('<div class="caja"><div>No se pudo leer el archivo. Elige <b>mis-cartas.json</b>.</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>');
+      } catch (err) {
+        ventana(`<div class="caja"><div>No se pudo leer el archivo. Elige <b>mis-cartas.json</b>.</div><div class="nota">${esc(String(err && err.message || err)).slice(0, 120)}</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
       }
     };
     campo.click();
