@@ -413,10 +413,14 @@ input { user-select: text; -webkit-user-select: text; font-family: var(--texto);
 .vertical .portada .botones-portada .jugar { width: 100%; padding: 8px 20px; }
 
 /* Mazo del reparto */
-.mazo-reparto { position: absolute; z-index: 29; pointer-events: none; --grosor: 6; animation: entrar .25s ease both; }
-.mazo-reparto img { position: relative; width: 100%; height: 100%; border-radius: 7px; display: block;
-  box-shadow: 1px 1px 0 #3a2a12, 2px 2px 0 #1c140a, 3px 3px 0 #3a2a12, 4px 4px 0 #1c140a, 5px 5px 0 #3a2a12, 6px 6px 0 #1c140a, 0 12px 22px rgba(0,0,0,.7); }
+.mazo-reparto { position: absolute; z-index: 29; pointer-events: none; animation: entrar .25s ease both; }
+.mazo-reparto .h { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 7px; display: block; }
+.mazo-reparto .h2 { box-shadow: 1px 1px 0 #3a2a12, 2px 2px 0 #1c140a, 3px 3px 0 #3a2a12, 4px 4px 0 #1c140a, 5px 5px 0 #3a2a12, 6px 6px 0 #1c140a, 0 12px 22px rgba(0,0,0,.7); }
 .mazo-reparto b { position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%); font: 700 18px 'Cinzel', Georgia, serif; color: var(--oro, #e8c872); text-shadow: 0 2px 4px #000; }
+.volando.en-mano { z-index: 12; will-change: transform; }
+.volando.en-mano img { box-shadow: 0 3px 8px rgba(0,0,0,.6); }
+.cuenta.sube { display: inline-block; animation: sube .3s ease; }
+@keyframes sube { 0% { transform: scale(1.5); color: #fff3b0; } 100% { transform: none; } }
 
 /* Menú: deslizar la carta para cambiar de capítulo */
 .libro { touch-action: pan-y; user-select: none; -webkit-user-select: none; }

@@ -717,41 +717,143 @@
 
   const espera = ms => new Promise(r => setTimeout(r, ms));
 
+  /* Geometría del abanico de mi mano (relativa al contenedor .mano); la usan pintar() y el reparto. */
+  function abanico(n) {
+    const F = vertical ? { ancho: 608, w: 116, h: 162, radio: 1000, alcance: 222, paso: 62, arriba: 22 }
+      : { ancho: 920, w: 96, h: 134, radio: 3200, alcance: 400, paso: 70, arriba: -6 };
+    const paso = n > 1 ? Math.min(F.paso, (2 * F.alcance) / (n - 1)) : 0;
+    const pos = Array.from({ length: n }, (_, i) => {
+      const dx = (i - (n - 1) / 2) * paso, ang = Math.asin(dx / F.radio);
+      return { ang, left: F.ancho / 2 + dx - F.w / 2, top: F.arriba + F.radio * (1 - Math.cos(ang)) };
+    });
+    return { F, pos };
+  }
+
   /* Reparto animado: las cartas salen boca abajo del centro de la mesa hacia cada jugador. */
   async function repartir(P) {
     P.repartiendo = true;
+    P.contando = P.e.manos.map(() => 0);
     pintar();
-    const e = P.e;
+    const e = P.e, rapido = !!(J && J.atrasado);
     const mazo = vertical ? { x: 310 - 45, y: Math.round(alto * 0.53), w: 90, h: 126 } : { x: 640 - 40, y: 372, w: 80, h: 112 };
     const vueltas = Math.max(...e.manos.map(m => m.length));
-    const destinos = Array.from({ length: e.n }, (_, k) => (P.e.portador + 1 + k) % e.n);
+    const destinos = Array.from({ length: e.n }, (_, k) => (e.portador + 1 + k) % e.n);
     const total = e.manos.reduce((t, m) => t + m.length, 0);
-    const cada = J && J.atrasado ? 40 : 1000 / 6; // unas 30 cartas cada 5 segundos
+    const cada = rapido ? 40 : 1000 / 6; // unas 30 cartas cada 5 segundos
+    // Mi mano: cada carta que me llega se queda en su lugar del abanico (boca abajo) y al final se voltea.
+    const mano = ordenar(e.manos[YO]);
+    const { F, pos } = abanico(mano.length);
+    const zm = zona('.mano');
+    const mias = [];
     // Mazo visible en el centro de la mesa que se va vaciando
     const pila = document.createElement('div');
     pila.className = 'mazo-reparto';
     pila.style.cssText = `left:${mazo.x}px;top:${mazo.y}px;width:${mazo.w}px;height:${mazo.h}px`;
-    pila.innerHTML = `<img src="${ARTE.url('dorso')}" alt=""><b>${total}</b>`;
+    const dorso = ARTE.url('dorso');
+    pila.innerHTML = `<img class="h h3" src="${dorso}" alt=""><img class="h h2" src="${dorso}" alt=""><img class="h h1" src="${dorso}" alt=""><b>${total}</b>`;
     escena.appendChild(pila);
     const cuenta = pila.querySelector('b');
     const vuelos = [];
     let resto = total;
     try {
-      for (let v = 0; v < vueltas; v++) for (const p of destinos) {
+      if (!rapido && escena.animate) { // barajar
+        const h1 = pila.querySelector('.h1'), h3 = pila.querySelector('.h3');
+        for (let i = 0; i < 3 && P.activa; i++) {
+          h1.animate([{ transform: 'none' }, { transform: `translate(${-mazo.w * 0.62}px,-10px) rotate(-9deg)`, offset: 0.5 }, { transform: 'none' }], { duration: 330, easing: 'ease-in-out' });
+          h3.animate([{ transform: 'none' }, { transform: `translate(${mazo.w * 0.62}px,10px) rotate(9deg)`, offset: 0.5 }, { transform: 'none' }], { duration: 330, easing: 'ease-in-out' });
+          sonido();
+          await espera(340);
+        }
+      }
+      for (let v = 0; v < vueltas && P.activa; v++) for (const p of destinos) {
         if (v >= e.manos[p].length) continue;
         if (!P.activa) break;
-        const hasta = p === YO ? { x: (vertical ? 310 : 640) - 45, y: alto - (vertical ? 240 : 140), w: 90, h: 126 } : origenJugador(p);
         cuenta.textContent = --resto;
-        pila.style.setProperty('--grosor', Math.min(6, Math.ceil(resto / 8)));
-        vuelos.push(volar('dorso', mazo, hasta, { ms: 380, desvanecer: true, girar: (Math.random() - 0.5) * 30 }));
+        if (p === YO) {
+          const c = e.manos[YO][v], i = mano.indexOf(c);
+          vuelos.push(lanzarAMiMano(mazo, zm, F, pos[i], i, rapido).then(el => { if (el) mias.push({ el, c, i }); }));
+        } else {
+          vuelos.push(lanzarARival(mazo, origenJugador(p), rapido).then(() => {
+            P.contando[p]++;
+            const t = vista.querySelector(`[data-panel="${p}"] .cuenta`);
+            if (t) { t.textContent = `· ${P.contando[p]} cartas`; t.classList.remove('sube'); void t.offsetWidth; t.classList.add('sube'); }
+          }));
+        }
         await espera(cada);
       }
       await Promise.all(vuelos);
-    } finally { pila.remove(); }
-    P.repartiendo = false;
-    P.reparto = true;
-    pintar();
-    await espera(350);
+      pila.remove();
+      if (P.activa && mias.length && !rapido && escena.animate) { // voltear mi mano
+        mias.sort((a, b) => a.i - b.i);
+        await Promise.all(mias.map(({ el, c, i }) => espera(i * 35).then(async () => {
+          const base = el.style.transform;
+          await el.animate([{ transform: base }, { transform: base + ' rotateY(90deg)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' }).finished;
+          el.querySelector('img').src = ARTE.url(c);
+          await el.animate([{ transform: base + ' rotateY(90deg)' }, { transform: base }], { duration: 150, easing: 'ease-out', fill: 'forwards' }).finished;
+        })));
+        await espera(120);
+      }
+    } finally {
+      pila.remove();
+      P.repartiendo = false;
+      P.contando = null;
+      P.reparto = false;
+      if (J === P) pintar();
+      mias.forEach(m => m.el.remove());
+    }
+    await espera(200);
+  }
+
+  // Trayectoria curva del mazo a un destino: devuelve los fotogramas de la posición del pivote.
+  function trayecto(dx, dy, giro0, giro1, escalaFin) {
+    const largo = Math.hypot(dx, dy) || 1, curva = Math.min(70, largo * 0.14) * (dx >= 0 ? -1 : 1);
+    const mx = dx * 0.5 + (-dy / largo) * curva, my = dy * 0.5 + (dx / largo) * curva;
+    return [
+      { transform: `translate(0px,0px) rotate(${giro0}deg) scale(1)` },
+      { transform: `translate(${mx}px,${my}px) rotate(${(giro0 + giro1) / 2}deg) scale(${1 + (escalaFin - 1) * 0.5})`, offset: 0.5 },
+      { transform: `translate(${dx}px,${dy}px) rotate(${giro1}deg) scale(${escalaFin})` }
+    ];
+  }
+  async function lanzarARival(desde, hasta, rapido) {
+    if (!hasta || !escena.animate) return;
+    sonido();
+    const el = document.createElement('div');
+    el.className = 'volando';
+    el.style.cssText = `left:${desde.x}px;top:${desde.y}px;width:${desde.w}px;height:${desde.h}px`;
+    el.innerHTML = `<img src="${ARTE.url('dorso')}" alt="">`;
+    escena.appendChild(el);
+    const dx = hasta.x + hasta.w / 2 - (desde.x + desde.w / 2), dy = hasta.y + hasta.h / 2 - (desde.y + desde.h / 2);
+    const k = Math.min(1, hasta.w / desde.w) * 0.9;
+    const fr = trayecto(dx, dy, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 12, k);
+    const fin = fr[2]; fin.opacity = 0.0; fr[0].opacity = 1; fr[1].opacity = 1;
+    try { await el.animate(fr, { duration: rapido ? 260 : 460, easing: 'cubic-bezier(.3,.1,.3,1)', fill: 'forwards' }).finished; } catch { /* cancelada */ }
+    el.remove();
+  }
+  async function lanzarAMiMano(desde, zm, F, p, indice, rapido) {
+    if (!zm || !escena.animate) return null;
+    sonido();
+    const el = document.createElement('div');
+    el.className = 'volando en-mano';
+    const x = zm.x + p.left, y = zm.y + p.top, giro = p.ang * 180 / Math.PI;
+    el.style.cssText = `left:${x}px;top:${y}px;width:${F.w}px;height:${F.h}px;transform-origin:50% 85%`;
+    el.innerHTML = `<img src="${ARTE.url('dorso')}" alt="">`;
+    escena.appendChild(el);
+    // el pivote (50 % / 85 %) de la carta sale del pivote del mazo
+    const dx = (desde.x + desde.w / 2) - (x + F.w / 2), dy = (desde.y + desde.h * 0.85) - (y + F.h * 0.85), s = desde.w / F.w;
+    const largo = Math.hypot(dx, dy) || 1, curva = Math.min(70, largo * 0.14) * (dx >= 0 ? 1 : -1);
+    const mx = dx * 0.5 + (-dy / largo) * curva, my = dy * 0.5 + (dx / largo) * curva;
+    const r0 = (Math.random() - 0.5) * 24;
+    const fr = [
+      { transform: `translate(${dx}px,${dy}px) scale(${s}) rotate(${r0}deg)` },
+      { transform: `translate(${mx}px,${my}px) scale(${(1 + s) / 2}) rotate(${(r0 + giro) / 2}deg)`, offset: 0.5 },
+      { transform: `translate(0px,0px) scale(1) rotate(${giro}deg)` }
+    ];
+    const an = el.animate(fr, { duration: rapido ? 260 : 460, easing: 'cubic-bezier(.3,.1,.3,1)', fill: 'forwards' });
+    try { await an.finished; } catch { /* cancelada */ }
+    el.style.transform = `rotate(${giro}deg)`;
+    an.cancel();
+    el.style.zIndex = String(12 + indice);
+    return el;
   }
 
   function pedir(P) { return new Promise(r => { P.resolver = r; pintar(); }); }
@@ -1143,7 +1245,7 @@
     const abierta = e.abierta[p] || J.prueba;
     const mano = abierta ? mini(ordenar(e.manos[p]), true) : '';
     const titulo = `<b>${J.nombres[p]}${p === e.portador && e.evento !== 'espejo' ? ' <span class="token">💍</span>' : ''}</b>`;
-    const detalle = `<div class="pj">${personaje(p)} <span class="cuenta">· ${e.manos[p].length} cartas</span></div>${progreso(p)}`;
+    const detalle = `<div class="pj">${personaje(p)} <span class="cuenta">· ${J.contando ? J.contando[p] : e.manos[p].length} cartas</span></div>${progreso(p)}`;
     const objetivo = J.resolver && M.actor(e) === YO && ((e.fase === 'dar' && e.tarea.destinos.includes(p)) || (e.fase === 'devolver' && e.tarea.a === p));
     const clase = `panel ${turno ? 'turno' : ''} ${objetivo ? 'objetivo' : ''} ${J.prueba || e.abierta[p] ? 'prueba' : ''}`;
     const drop = `data-drop="p:${p}" data-panel="${p}"`;
@@ -1328,17 +1430,13 @@
     const mano = ordenar(e.manos[YO]);
     // Mano en abanico, separada del borde inferior (en iPhone, deslizar desde el borde minimiza la app).
     const reparto = J.reparto; J.reparto = false;
-    const F = vertical ? { ancho: 608, w: 116, h: 162, radio: 1000, alcance: 222, paso: 62, arriba: 22 }
-      : { ancho: 920, w: 96, h: 134, radio: 3200, alcance: 400, paso: 70, arriba: -6 };
+    const { F, pos: abanicoPos } = abanico(J.repartiendo ? 0 : mano.length);
     const n = J.repartiendo ? 0 : mano.length;
-    const paso = n > 1 ? Math.min(F.paso, (2 * F.alcance) / (n - 1)) : 0;
     const manoHtml = mano.slice(0, n).map((c, i) => {
-      const dx = (i - (n - 1) / 2) * paso;
-      const ang = Math.asin(dx / F.radio);
-      const caida = F.radio * (1 - Math.cos(ang));
+      const { ang, left, top } = abanicoPos[i];
       const ok = validas && validas.includes(c);
       const clases = `${validas && !ok ? 'no' : ''} ${ok ? 'arrastrable' : ''} ${J.nuevas.includes(c) ? 'nueva' : ''} ${J.ocultas.includes(c) ? 'arrastrada' : ''} ${reparto ? 'repartida' : ''}`;
-      return carta(c, 'c:' + c, clases, `data-c="${c}" style="left:${F.ancho / 2 + dx - F.w / 2}px;top:${F.arriba + caida}px;width:${F.w}px;height:${F.h}px;rotate:${(ang * 180 / Math.PI).toFixed(2)}deg;z-index:${i + 1};animation-delay:${i * 40}ms"`);
+      return carta(c, 'c:' + c, clases, `data-c="${c}" style="left:${left}px;top:${top}px;width:${F.w}px;height:${F.h}px;rotate:${(ang * 180 / Math.PI).toFixed(2)}deg;z-index:${i + 1};animation-delay:${i * 40}ms"`);
     }).join('');
 
     const miId = e.personajes[YO];
