@@ -5,7 +5,7 @@
   const M = node ? require('./motor2.js') : g.MOTOR2;
   const { valor, conPalo, esOrco, esTorre, esCans, esHar } = M;
 
-  const NIVEL_RONDAS = 30;
+  const NIVEL_RONDAS = 400;   // tope alto: manda el presupuesto de tiempo (ms), no el contador
   const reloj = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   function copia(x) {
@@ -95,44 +95,115 @@
 
   // Peso de que el jugador q gane una baza con estas cartas: +1 la quiere, -1 la evita.
   function quiere(e, q, cartas) {
+    let v = quiereBase(e, q, cartas);
+    // Caballo Hasufel: al final una carta apartada debe valer igual que las bazas ganadas.
+    if (e.caballo && e.caballo[q] === 'hasufel') {
+      const w = e.bazas[q], vals = new Set();
+      for (const c of (e.metidas[q] || [])) vals.add(valor(c));
+      for (const c of (e.manos[q] || [])) vals.add(valor(c));
+      let maxV = 0; for (const x of vals) if (x > maxV) maxV = x;
+      if (w + 1 > maxV) v = -1;                              // ya no habrá carta que iguale
+      else if (!vals.has(w)) v = Math.max(v, 0.95);          // sigue hasta un número que cuadre
+      else if (v < 0.85) v = Math.min(v, -0.7);              // ya cuadra: no arriesgar más
+    }
+    return v;
+  }
+
+  function quiereBase(e, q, cartas) {
     const id = e.personajes[q];
     if (!id) return 0;
-    const w = e.bazas[q], R = Math.max(0, e.totalBazas - e.numBaza);
+    const w = e.bazas[q], R = Math.max(1, e.totalBazas - e.numBaza);
     const tiene = f => cartas.some(c => f(c));
-    const ntrj = cartas.filter(c => 1).length;
-    const min = k => (w < k ? 0.9 : 0.15);
-    const exacto = k => (w < k ? 0.8 : -1);
+    // Cuanto menos margen queda para las bazas que faltan, con más fuerza las busca.
+    const urge = d => d <= 0 ? 0.15 : Math.min(1.2, 0.8 + 0.45 * (d / R));
+    const min = k => urge(k - w);
+    const exacto = k => (w < k ? urge(k - w) : -1);
     const negra = e.historial.some(h => h.negra);
     switch (id) {
-      case 'aragorn': case 'treebeard': return 0.6;
+      case 'aragorn': return 0.6;
+      // Solo le sirven las bazas que traen cartas de Bosques.
+      case 'treebeard': return tiene(c => c[0] === 'F') ? 0.9 : 0.05;
       case 'boromir': return negra ? -1 : (w < 2 ? 0.8 : 0.2);
       case 'legolas': { const k = e.n === 3 ? 6 : 4; return tiene(c => c[0] === 'F') && cuenta(e, q, c => c[0] === 'F') < k ? 0.9 : 0.1; }
       case 'gimli': { const k = e.n === 3 ? 6 : 4; return tiene(c => c[0] === 'M') && cuenta(e, q, c => c[0] === 'M') < k ? 0.9 : 0.1; }
-      case 'eomer': case 'legolasc': case 'gimlic': return tiene(esOrco) ? 1 : 0.05;
-      case 'grishnakh': case 'ugluk': { const o = idx(e, id === 'grishnakh' ? 'ugluk' : 'grishnakh'); return o < 0 ? 0 : (w < e.bazas[o] ? 0.7 : (w > e.bazas[o] ? -0.7 : 0)); }
+      case 'eomer': return cuenta(e, q, esOrco) >= 2 ? 0.1 : (tiene(esOrco) ? 1 : 0.05);
+      // Cada Orco de más que gana Legolas le sube el listón a Gimli: para en cuanto tiene 1.
+      case 'legolasc': return cuenta(e, q, esOrco) >= 1 ? (tiene(esOrco) ? -0.9 : 0.05) : (tiene(esOrco) ? 1 : 0.05);
+      case 'gimlic': return cuenta(e, q, esOrco) > (e.progreso.orcosGimli || 0) ? 0.1 : (tiene(esOrco) ? 1 : 0.05);
+      case 'grishnakh': case 'ugluk': {
+        const o = idx(e, id === 'grishnakh' ? 'ugluk' : 'grishnakh');
+        if (o < 0) return 0;
+        const d = e.bazas[o] - w;
+        if (d === 0) return 0;
+        const f = Math.min(1, 0.55 + 0.45 * (Math.abs(d) / R));
+        return d > 0 ? f : -f;
+      }
       case 'merry': return w < 1 ? 0.8 : (w < 2 ? 0.1 : -1);
-      case 'pippin': return -0.4;
+      case 'pippin': {
+        let m = 99;
+        for (let o = 0; o < e.n; o++) if (o !== q) m = Math.min(m, e.bazas[o]);
+        return w > m ? -1 : (w === m ? -0.8 : -0.3);
+      }
       case 'quickbeam': return e.colina.quickbeam !== null && tiene(c => c[0] === 'F' && valor(c) === e.colina.quickbeam) ? 1 : 0;
       case 'beechbone': { const k = e.colina.beechbone; if (k === null) return 0; const c0 = cuenta(e, q, c => c[0] === 'F'); const n2 = cartas.filter(c => c[0] === 'F').length; return c0 + n2 <= k ? (n2 ? 0.8 : 0) : (n2 ? -1 : 0); }
       case 'viejo1': case 'viejo2': return e.volteados ? (e.viejos[id] === 'gandalfw' ? min(2) : -1) : (w < 1 ? 0.9 : 0);
       case 'gandalfw': return min(2);
       case 'saruman': case 'shelob': case 'gollumA': return -1;
-      case 'theoden': return tiene(c => conPalo(c) && valor(c) === 8) ? -1 : (tiene(c => conPalo(c)) ? 0.5 : 0);
+      case 'theoden': {
+        if (tiene(c => conPalo(c) && valor(c) === 8)) return -1;        // un 8 pierde el capítulo
+        let mejor = 0;
+        for (const c of cartas) {
+          if (!conPalo(c)) continue;
+          const v = valor(c), ya = cuenta(e, q, x => conPalo(x) && valor(x) === v);
+          if (ya >= 3) { mejor = Math.max(mejor, 0.15); continue; }
+          const enBaza = cartas.filter(x => conPalo(x) && valor(x) === v).length;
+          mejor = Math.max(mejor, Math.min(1.1, 0.3 + 0.3 * (ya + enBaza)));
+        }
+        return mejor;
+      }
       case 'eowyn': return cartas.some(c => conPalo(c) && valor(c) <= 6) ? 0.7 : 0;
       case 'aragornl': return min(e.n === 3 ? 2 : 1);
       case 'hama': return negra ? 0 : (w < 1 ? 0.9 : 0);
       case 'erkenbrand': return e.numBaza === e.totalBazas - 1 ? 1 : min(3);
       case 'gamling': return min(2);
-      case 'shadowfax': return w < 2 ? 0.7 : -1;
+      case 'shadowfax': {
+        // Exactamente 2 bazas: una con 2 cartas apartadas y otra con ninguna.
+        const a = e.bazasAlGanar[q] || [], m = (e.metidas[q] || []).length;
+        if (w >= 2 || a.some(x => x !== 0 && x !== 2)) return -1;
+        if (m !== 0 && m !== 2) return -1;
+        return a.includes(m) ? -1 : 1.1;
+      }
       case 'frodo': { const k = e.carga; if (k === null) return 0; const c0 = cuenta(e, q, c => c[0] === 'R'), n2 = cartas.filter(c => c[0] === 'R').length; return c0 + n2 <= k ? (n2 ? 0.9 : 0) : (n2 ? -1 : 0); }
-      case 'sam': return tiene(c => c[0] === 'H') ? 0.9 : 0.1;
-      case 'smeagolL': case 'gollumS': case 'smeagolJ': return id === 'gollumS' && e.lado[q] === 1 ? -0.6 : 0.4;
+      case 'sam': {
+        if (e.carga === null) return tiene(c => c[0] === 'H') ? 0.6 : 0.1;
+        const mios = cuenta(e, q, c => c[0] === 'H'), n2 = cartas.filter(c => c[0] === 'H').length;
+        if (e.eventos.includes('oscuridad')) return mios + n2 <= e.carga ? (n2 ? 0.9 : 0) : -1;
+        return mios >= e.carga ? (n2 ? 0.2 : 0.05) : (n2 ? urge(e.carga - mios) : 0.05);
+      }
+      case 'smeagolL': case 'gollumS': {
+        const o = idx(e, id === 'smeagolL' ? 'gollumS' : 'smeagolL');
+        if (o < 0) return 0.3;
+        const d = e.bazas[o] - w;                       // Sméagol quiere ir arriba; Gollum, abajo
+        const f = Math.min(1, 0.5 + 0.45 * ((Math.abs(d) + 1) / R));
+        return id === 'smeagolL' ? (d >= 0 ? f : 0.15) : (d <= 0 ? -f : -0.15);
+      }
+      case 'smeagolJ': return e.carga === null ? 0.4 : urge(e.carga + 1 - w);
       case 'gollumW': return tiene(c => conPalo(c) && valor(c) === 2) ? 1 : 0;
       case 'smeagolM': return tiene(c => conPalo(c) && valor(c) === 2) ? (cuenta(e, q, c => conPalo(c) && valor(c) === 2) < 1 ? 0.9 : -1) : 0;
       case 'mablung': return tiene(c => !(c[0] === 'F' || c[0] === 'S' || c[0] === 'A')) ? -1 : (w < 1 ? 0.7 : 0.1);
-      case 'faramir': return negra ? 0.9 : -0.3;
+      case 'faramir': {
+        if (!negra) return -0.2;      // antes de la Torre Negra las bazas no le cuentan
+        let desp = 0, vis = false;
+        for (const h of e.historial) { if (vis && h.ganador === q) desp++; if (h.negra) vis = true; }
+        return desp >= 2 ? 0.1 : Math.min(1.15, 0.65 + 0.5 * ((2 - desp) / R));
+      }
       case 'gollumE': return tiene(c => c[0] === 'H') ? 0.9 : -0.1;
-      case 'samA': return 0.8;
+      case 'samA': {
+        // Debe ganar toda baza que no gane Frodo, salvo las 2 últimas.
+        if (e.numBaza < e.totalBazas - 2) return 1.1;
+        const f = idx(e, 'frodoP');
+        return f >= 0 && w <= e.bazas[f] ? 0.9 : 0.1;
+      }
       case 'frodoP': return e.numBaza === 0 ? 1 : (e.historial.some(h => h.ganador === idx(e, 'samA')) ? -1 : 0.3);
       case 'gorbag': return e.numBaza >= e.totalBazas - (e.n === 3 ? 2 : 2) ? (e.n === 4 && e.numBaza !== e.totalBazas - 2 ? -1 : 1) : -1;
       case 'shagrat': return e.numBaza === e.totalBazas - 1 ? 1 : -1;
@@ -140,10 +211,41 @@
     return 0;
   }
 
+  /* Daño colateral: que gane ESTE jugador puede arruinar el objetivo de otro personaje. */
+  const COLECTA = { legolas: c => c[0] === 'F', gimli: c => c[0] === 'M', eomer: esOrco, gimlic: esOrco,
+    gollumW: c => conPalo(c) && valor(c) === 2, treebeard: c => c[0] === 'F', quickbeam: c => c[0] === 'F' };
+  function estorba(e, gan, cartas) {
+    let pen = 0;
+    const ge = idx(e, 'gollumE');
+    if (ge >= 0 && gan !== ge && gan !== idx(e, 'sam') && cartas.some(c => c[0] === 'H')) pen -= 1.6;
+    const fp = idx(e, 'frodoP');
+    if (fp >= 0 && e.numBaza === 0 && gan !== fp) pen -= 1.6;     // Frodo necesita la primera baza
+    const sa = idx(e, 'samA');
+    if (sa >= 0 && e.numBaza < e.totalBazas - 2 && gan !== sa && gan !== idx(e, 'frodoP')) pen -= 1.5;
+    for (let o = 0; o < e.n; o++) {
+      if (o === gan) continue;
+      const f = COLECTA[e.personajes[o]];
+      if (!f) continue;
+      const k = cartas.filter(f).length;
+      if (k && quiere(e, o, cartas) > 0.5) pen -= 0.12 * k;   // se desperdicia lo que otro necesita
+    }
+    return pen;
+  }
+
+  /* Debe ganar bazas concretas del final: cuántas cartas altas tiene que reservar. */
+  function guardaAlta(e, p) {
+    const id = e.personajes[p], T = e.totalBazas;
+    let meta = null;
+    if (id === 'shagrat' || id === 'erkenbrand') meta = [T - 1];
+    else if (id === 'gorbag') meta = e.n === 3 ? [T - 2, T - 1] : [T - 2];
+    if (!meta) return 0;
+    return meta.filter(x => x > e.numBaza).length;
+  }
+
   /* Valor de una carta para su dueño (para decidir qué dar o esconder). */
   function utilidad(e, p, c) {
     const id = e.personajes[p];
-    const q = quiere(e, p, [c]);
+    const q = quiereBase(e, p, [c]);
     if (esTorre(c)) return q > 0 ? 6 : -6;
     if (esOrco(c) || esHar(c)) return (id === 'eomer' || id === 'legolasc' || id === 'gimlic') ? 2 : -1.5;
     if (esCans(c)) return id === 'gollumA' ? 1 : -3;
@@ -151,6 +253,16 @@
     if (c === 'R1') return q > 0 ? 6 : -2;
     const r = id === 'saruman' || id === 'shelob' || id === 'gollumA' ? -v : (q > 0.4 ? v : (q < -0.4 ? -v : 0.1 * v));
     return r + (q > 0.4 && conPalo(c) ? 1.5 : 0);
+  }
+
+  /* ¿Conviene destapar ahora las cartas apartadas? */
+  function convieneRecuperar(e, p) {
+    if (!(e.metidas[p] || []).length) return false;
+    if (e.personajes[p] === 'shadowfax') {
+      const a = e.bazasAlGanar[p] || [];
+      return e.metidas[p].length === 2 && a.includes(2) && !a.includes(0);
+    }
+    return false;
   }
 
   /* ---------- Política de las simulaciones ---------- */
@@ -163,7 +275,7 @@
     const cartas = prov.map(j => j.c);
     let v = 0;
     if (gan !== null) {
-      v = quiere(e, gan, cartas);
+      v = quiere(e, gan, cartas) + estorba(e, gan, cartas);
       if (gan !== p) v += 0.05 * (e.n - prov.length);
     }
     const q = quiere(e, p, cartas);
@@ -178,6 +290,25 @@
     if (ac.luz) afin += 0.4;
     if (c === 'R1' && !ac.ganar && q > 0) afin -= 0.5;
     if (quedan > 0 && gan === p) afin -= 0.1 * quedan;
+    // Si otro personaje necesita esta baza (Frodo, la primera), abrir bajo para que pueda ganarla.
+    if (prov.length === 1 && e.numBaza === 0) {
+      const fp = idx(e, 'frodoP');
+      if (fp >= 0 && fp !== p) afin -= rango * 0.3;
+    }
+    const res = guardaAlta(e, p);
+    if (res > 0 && gan !== p) {
+      const alt = (((e.manos && e.manos[p]) || []).map(rg)).sort((a, b) => b - a);
+      const umbral = alt.length >= res ? alt[res - 1] : 0;
+      afin -= (umbral > 0 && rg(c) >= umbral) ? 1.6 : rango * 0.09;
+    }
+    // Orcos y Haradrim: solo sirven si los gana quien los necesita.
+    if ((esOrco(c) || esHar(c))) {
+      for (let o = 0; o < e.n; o++) {
+        if (!COLECTA[e.personajes[o]] || quiere(e, o, [c]) <= 0.5) continue;
+        afin += gan === o ? 0.9 : -0.7;
+        break;
+      }
+    }
     return v + afin;
   }
 
@@ -187,6 +318,9 @@
     const p = M.actor(s);
     switch (s.fase) {
       case 'jugar': {
+        // Destapar las cartas apartadas cuando el objetivo lo pide (Shadowfax).
+        const rec = acs.find(a => a.t === 'recuperar');
+        if (rec && convieneRecuperar(s, p)) return rec;
         let mejor = null, max = -1e9;
         for (const ac of acs) {
           if (ac.t !== 'jugar') continue;
@@ -251,8 +385,25 @@
     const rng = opciones.rng || Math.random;
     const yo = M.actor(e);
     let acciones = M.accionesLegales(e);
-    const utiles = acciones.filter(a => a.t !== 'cambiar' && a.t !== 'recuperar');
-    if (utiles.length) acciones = utiles;
+    // «Cambiar» (caballos de Rohan) podría repetirse sin fin: solo se acepta si mejora de verdad,
+    // así que nunca se deshace el cambio recién hecho.
+    const cambios = acciones.filter(a => a.t === 'cambiar');
+    acciones = acciones.filter(a => a.t !== 'cambiar');
+    const marca = e.numBaza * 100 + e.baza.length;
+    if (e.__swM !== marca) { e.__swM = marca; e.__swN = 0; }
+    if (cambios.length && e.__swN < 2) {
+      let elegido = null;
+      // Hasufel: deja apartada una carta que valga lo mismo que las bazas ganadas.
+      if (e.caballo && e.caballo[yo] === 'hasufel' && !(e.metidas[yo] || []).some(c => valor(c) === e.bazas[yo])) {
+        elegido = cambios.find(a => valor(a.a) === e.bazas[yo]) || null;
+      }
+      if (!elegido) {
+        let mg = 0.8;
+        for (const a of cambios) { const g = utilidad(e, yo, a.k) - utilidad(e, yo, a.a); if (g > mg) { mg = g; elegido = a; } }
+      }
+      if (elegido) { e.__swN++; return { accion: elegido, prob: null }; }
+    }
+    if (!acciones.length) return { accion: M.accionesLegales(e)[0], prob: null };
     if (acciones.length === 1) return { accion: acciones[0], prob: null };
     // Intercambios y cartas apartadas: criterio directo (qué necesita cada uno). La simulación es demasiado ruidosa aquí
     // y llegaba a regalar cartas que el propio personaje necesitaba (p. ej. Montañas altas de Gimli).

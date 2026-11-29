@@ -1043,8 +1043,8 @@
         const fx = e.fijo[p];
         if (e.carga === null) return 'abierto';
         if (fx === true) return 'hecho';
-        if (e.lado[p] === 0 && !e.ringJugado) return w > e.carga ? 'abierto' : 'abierto';
-        return conteo(e, p, e.carga, e.carga);
+        if (e.lado[p] === 0 && !e.ringJugado) return 'abierto';
+        return conteo(e, p, e.carga + 1, 99);
       }
       case 'gollumW': return ganarN(e, p, c => conPalo(c) && valor(c) === 2, 3);
       case 'smeagolM': return exacto(e, p, c => conPalo(c) && valor(c) === 2, 1);
