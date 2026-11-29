@@ -65,7 +65,7 @@
   const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], torres: ['m_torres1', 'm_torres2', 'm_torres3', 'm_torres4'], victoria: ['m_victoria'], derrota: ['m_derrota'] };
   const listaJuego = () => (JUEGO === 'torres' ? 'torres' : 'comunidad');
   // Ganancia por pista (igualada según el volumen medio de cada archivo)
-  const GANANCIA = { m_menu: 0.85, m_comunidad1: 1, m_comunidad2: 0.75, m_comunidad3: 0.85, m_torres1: 0.85, m_torres2: 0.85, m_torres3: 0.85, m_torres4: 0.85, m_victoria: 0.5, m_derrota: 0.6 };
+  const GANANCIA = { m_menu: 0.85, m_comunidad1: 1, m_comunidad2: 0.75, m_comunidad3: 0.85, m_torres1: 0.35, m_torres2: 0.6, m_torres3: 0.4, m_torres4: 0.4, m_victoria: 0.5, m_derrota: 0.6 };
   const audioUrl = k => ARTE.voz('audio/' + k + '.mp3');
   let listaActual = null, deseada = null, pistas = [], indice = 0, fichaMusica = 0, ultimoSonido = 0;
   // Todo el audio (música y sonidos) va por Web Audio: en iPhone es lo único que suena de forma fiable.
