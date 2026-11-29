@@ -200,7 +200,7 @@
         for (const ac of acs) {
           const otro = ac.t === 'dar' ? ac.a : s.tarea.a;
           const ganaOtro = otro >= 0 ? utilidad(s, otro, ac.c) : 0;
-          const t = ganaOtro - utilidad(s, p, ac.c) + rng() * 1.5;
+          const t = ganaOtro - utilidad(s, p, ac.c) + rng() * 0.6;
           if (t > max) { max = t; mejor = ac; }
         }
         return mejor;
@@ -254,6 +254,12 @@
     const utiles = acciones.filter(a => a.t !== 'cambiar' && a.t !== 'recuperar');
     if (utiles.length) acciones = utiles;
     if (acciones.length === 1) return { accion: acciones[0], prob: null };
+    // Intercambios y cartas apartadas: criterio directo (qué necesita cada uno). La simulación es demasiado ruidosa aquí
+    // y llegaba a regalar cartas que el propio personaje necesitaba (p. ej. Montañas altas de Gimli).
+    if (e.fase === 'dar' || e.fase === 'devolver' || e.fase === 'meter' || e.fase === 'reponer') {
+      const ac = politica(e, rng);
+      if (ac && acciones.some(a => JSON.stringify(a) === JSON.stringify(ac))) return { accion: ac, prob: null };
+    }
     const ms = opciones.ms || (e.fase === 'jugar' ? 450 : 900);
     const maxRondas = opciones.maxRondas || NIVEL_RONDAS;
     const suma = acciones.map(() => 0), gana = acciones.map(() => 0);
