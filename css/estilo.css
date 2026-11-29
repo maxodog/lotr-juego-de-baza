@@ -141,7 +141,7 @@ button.activo { outline: none; }
 .mesa.destino { border-color: rgba(127,224,255,.65); background: radial-gradient(ellipse, rgba(127,224,255,.12), transparent 70%); }
 .mesa.destino span { opacity: 1; }
 .mesa.encima { border-color: #fff; background: radial-gradient(ellipse, rgba(127,224,255,.25), transparent 70%); box-shadow: 0 0 40px rgba(127,224,255,.35); }
-.arrastrando .hueco, .arrastrando .jugada, .arrastrando .perdida:not([data-drop]), .arrastrando .anillo, .arrastrando .revelado, .arrastrando .eleccion { pointer-events: none; }
+.arrastrando .hueco, .arrastrando .jugada, .arrastrando .perdida:not([data-drop]), .arrastrando .anillo, .arrastrando .revelado:not([data-drop]), .arrastrando .eleccion { pointer-events: none; }
 .jugada { position: absolute; z-index: 1; }
 .jugada .carta { width: 100%; height: 100%; }
 .jugada.gana .carta > img { box-shadow: 0 0 18px 7px #ffd45e; animation: brillo 0.9s ease-in-out infinite alternate; }
@@ -651,3 +651,34 @@ input { user-select: text; -webkit-user-select: text; font-family: var(--texto);
 /* Derrota: el recuadro queda sobre el efecto, que se ve atenuado detrás */
 #escena.derrota-on #efectos.derrota { z-index: 19; }
 #escena.derrota-on #modal { background: rgba(5, 3, 1, .45); }
+
+/* ---------- Las Dos Torres ---------- */
+.capitulos-num.largo { gap: 4px; }
+.capitulos-num.largo .num { width: 38px; min-height: 34px; font-size: 13px; }
+.vertical .capitulos-num.largo { gap: 6px; }
+.vertical .capitulos-num.largo .num { width: 50px; min-height: 50px; font-size: 17px; }
+.juegos { display: flex; gap: 40px; justify-content: center; align-items: flex-end; }
+.juego-caja.sel .tapa img { filter: drop-shadow(0 0 22px rgba(255,212,94,.85)) drop-shadow(0 10px 16px rgba(0,0,0,.8)); }
+.juego-caja.sel span { color: var(--oro); }
+.juego-caja .tapa { height: 270px; }
+.vertical .juegos { flex-direction: column; gap: 14px; align-items: center; }
+.vertical .juego-caja .tapa { height: 330px; }
+.fichas { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.ficha-t { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; padding: 0 5px; border-radius: 10px; font-size: 13px; text-align: center; font-family: var(--titulos); border: 1px solid #000; box-shadow: 0 1px 3px #000; }
+.ficha-t.blanca { background: #f3f1e8; color: #222; }
+.ficha-t.negra { background: #1d1620; color: #eadfc8; border-color: #8a7a60; }
+.ficha-t.carga { background: #d9c27a; color: #2a1d08; font-weight: bold; }
+.ficha-t.paso { background: #3a3a52; color: #fff; }
+.extra.metidas { display: flex; flex-direction: column; align-items: center; }
+.extra.metidas .carta { margin-top: -30px; }
+.extra.metidas .carta:first-child { margin-top: 0; }
+.extra.entish .carta { outline: 2px solid #f3f1e8; }
+.extra.frente .carta { outline: 2px solid #d9c27a; }
+.abs.pool .rotulo { color: #f3f1e8; }
+
+.ruptura-sel .mitad.m2 { background: linear-gradient(0deg, rgba(60, 110, 60, .3), transparent); }
+.ruptura-sel.g3 .fila-g .carta { width: 78px; height: 109px; }
+.ruptura-sel.g3 h4 { font-size: 18px; }
+.vertical .ruptura-sel.g3 .fila-g .carta { width: 62px; height: 87px; }
+.vertical .ruptura-sel.g3 h4 { font-size: 16px; }
+.vertical .ruptura-sel.g3 .mitad { gap: 4px; }

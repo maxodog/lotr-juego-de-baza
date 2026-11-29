@@ -1,0 +1,241 @@
+/* Datos de «Las Dos Torres»: palos, personajes, eventos y capítulos (19 a 36).
+   Las cartas se identifican así: H1..H8, M1..M8, F1..F16 (9–16 = Bosque de Fangorn), S1..S8, R1..R7 (Anillos),
+   T1 = Torre Blanca, T2 = Torre Negra, O1..O9 = Orcos, A1..A5 = Haradrim, A8 = Mûmakil, X1..X2 = Cansancio. */
+(function (g) {
+  const PALOS = {
+    H: { nombre: 'Colinas', singular: 'Colina', max: 8 },
+    M: { nombre: 'Montañas', singular: 'Montaña', max: 8 },
+    F: { nombre: 'Bosques', singular: 'Bosque', max: 16 },
+    S: { nombre: 'Sombras', singular: 'Sombra', max: 8 },
+    R: { nombre: 'Anillos', singular: 'Anillo', max: 7 },
+    A: { nombre: 'Haradrim', singular: 'Haradrim', max: 8 },
+    T: { nombre: 'Torres', singular: 'Torre', max: 2 },
+    O: { nombre: 'Orcos', singular: 'Orcos', max: 9 },
+    X: { nombre: 'Cansancio', singular: 'Cansancio', max: 2 }
+  };
+  const NOMBRE_ESPECIAL = { T1: 'Torre Blanca', T2: 'Torre Negra', A8: 'Mûmakil', R1: 'Anillo Único' };
+
+  const canje = (destinos, extra = {}) => ['canje', { destinos, ...extra }];
+  const sinCarga = 'según la ficha de Carga que elija Frodo';
+  const txt = t => () => t;
+  const por3o4 = (a, b) => n => (n === 3 ? a : b);
+
+  /* objetivo(n, amenaza, modo, e) → texto. n = participantes. */
+  const PERSONAJES = {
+    aragorn: { nombre: 'Aragorn', titulo: 'Cazador', pasos: [['lider'], canje('todos')],
+      objetivo: txt('Aragorn y quien juegue la Torre Negra deben ganar la mayoría de las bazas entre los dos (el empate sirve).'),
+      preparacion: 'Quien tiene la Torre Blanca es Aragorn (no puede intercambiarla). Intercambia con cualquier personaje. Inicia la primera baza.' },
+    boromir: { nombre: 'Boromir', titulo: 'Guerrero caído', pasos: [],
+      objetivo: txt('Antes de que se juegue la Torre Negra, gana 2 o más bazas. Después de que se gane la Torre Negra, no ganes ninguna.'),
+      preparacion: 'Sin acción de preparación.' },
+    legolas: { nombre: 'Legolas', titulo: 'Cazador', pasos: [canje(['gimli', 'aragorn'])],
+      objetivo: n => `Gana ${n === 3 ? 6 : 4} o más cartas de Bosques.`, preparacion: 'Intercambia con Gimli o Aragorn.' },
+    gimli: { nombre: 'Gimli', titulo: 'Cazador', pasos: [canje(['legolas', 'aragorn'])],
+      objetivo: n => `Gana ${n === 3 ? 6 : 4} o más cartas de Montañas.`, preparacion: 'Intercambia con Legolas o Aragorn.' },
+    eomer: { nombre: 'Éomer', titulo: 'Mariscal de la Marca', pasos: [['meter', {}]],
+      objetivo: txt('Gana 2 o más cartas de Orcos.'), preparacion: 'Aparta 1 carta (tuck).' },
+    grishnakh: { nombre: 'Grishnákh', titulo: 'Orco de Mordor', pasos: [['negra']],
+      objetivo: txt('Gana el mismo número de bazas que Uglúk.'),
+      preparacion: 'Si no tienes la Torre Negra, intercambia con quien la tenga (te la debe pasar).' },
+    ugluk: { nombre: 'Uglúk', titulo: 'Uruk-hai', pasos: [canje(['grishnakh']), ['lider']],
+      objetivo: txt('Gana el mismo número de bazas que Grishnákh.'),
+      preparacion: 'Quien tiene la Torre Blanca es Uglúk. Intercambia con Grishnákh. Inicia la primera baza.' },
+    merry: { nombre: 'Merry', titulo: 'Digno de confianza', pasos: [canje('todos')],
+      objetivo: txt('Gana 1 o 2 bazas.'), preparacion: 'Intercambia con cualquier personaje.' },
+    pippin: { nombre: 'Pippin', titulo: 'Necio honrado', pasos: [canje('todos')],
+      objetivo: txt('Gana la menor cantidad de bazas (o empata como el que menos).'), preparacion: 'Intercambia con cualquier personaje.' },
+    treebeard: { nombre: 'Treebeard', titulo: 'Fangorn', pasos: [['entish']],
+      objetivo: txt('Treebeard y quien juegue la Torre Negra deben ganar la mayoría de las cartas de Bosques y Bosque de Fangorn entre los dos (el empate sirve).'),
+      preparacion: 'Quien tiene la Torre Blanca es Treebeard. La carta perdida queda boca arriba bajo la ficha de la Torre Blanca. Juega 1 baza «tarde» (evento Entish).' },
+    quickbeam: { nombre: 'Quickbeam', titulo: 'Ent veloz', pasos: [['colina', { n: 1 }], canje(['treebeard']), ['lider']],
+      objetivo: (n, v, m, e) => `Gana una carta de Bosques del mismo valor que la Colina revelada${e && e.colina && e.colina.quickbeam ? ` (${e.colina.quickbeam})` : ''}.`,
+      preparacion: 'Revela 1 Colina al azar. Intercambia con Treebeard. Inicia la primera baza.' },
+    beechbone: { nombre: 'Beechbone', titulo: 'Ent valiente', pasos: [['colina', { n: 2 }], canje(['treebeard', 'quickbeam'])],
+      objetivo: (n, v, m, e) => `Gana tantas cartas de Bosques y Bosque de Fangorn en total como el valor de la Colina que elijas${e && e.colina && e.colina.beechbone ? ` (${e.colina.beechbone})` : ''}.`,
+      preparacion: 'Revela 2 Colinas al azar y elige 1. Intercambia con Treebeard o Quickbeam.' },
+    viejo: { nombre: 'Anciano de Blanco', titulo: 'Misterioso', pasos: [],
+      objetivo: txt('Mientras no se volteen: ambos Ancianos de Blanco deben ganar 1 o más bazas.'),
+      preparacion: 'Sin acción. Se voltean cuando ambos hayan ganado al menos 1 baza.' },
+    gandalfw: { nombre: 'Gandalf el Blanco', titulo: 'Capa Gris', pasos: [['frente']],
+      objetivo: txt('Gana 2 o más bazas. Al jugar la carta perdida, la repones con una de tu mano boca arriba.'),
+      preparacion: 'Pon la carta perdida frente a ti (cuenta como parte de tu mano).' },
+    saruman: { nombre: 'Saruman', titulo: 'Mago caído', pasos: [],
+      objetivo: txt('No ganes ninguna baza.'), preparacion: 'Sin acción de preparación.' },
+    theoden: { nombre: 'Théoden', titulo: 'Rey de la Marca', pasos: [canje(['eomer']), ['meter', {}]],
+      objetivo: txt('Gana 3 o más cartas del mismo valor. Si ganas una carta de valor 8, pierden.'),
+      preparacion: 'Intercambia con Éomer. Aparta 1 carta (tuck).' },
+    eowyn: { nombre: 'Éowyn', titulo: 'Hija de la hermana', pasos: [canje(['eomer', 'theoden']), ['meter', {}], ['lider']],
+      objetivo: n => `Gana ${n === 3 ? '2 o más bazas' : '1 o más bazas'} con una carta de valor 6 o menos (ganar con una Torre no cuenta).`,
+      preparacion: 'Intercambia con Éomer o Théoden. Aparta 1 carta. Inicia la primera baza.' },
+    aragornl: { nombre: 'Aragorn', titulo: 'Líder de hombres', pasos: [canje('todos'), ['lider']],
+      objetivo: n => `Gana ${n === 3 ? 2 : 1} o más bazas, o pierden el capítulo.`, preparacion: 'Intercambia con cualquier personaje. Inicia la primera baza.' },
+    legolasc: { nombre: 'Legolas', titulo: 'Competidor', pasos: [canje(['aragornl'])],
+      objetivo: txt('Gana 1 o más cartas de Orcos. Todos los Orcos que ganes quedan boca arriba bajo Gimli.'), preparacion: 'Intercambia con Aragorn.' },
+    gimlic: { nombre: 'Gimli', titulo: 'Competidor', pasos: [canje(['aragornl'])],
+      objetivo: (n, v, m, e) => `Gana más cartas de Orcos que las que Legolas dejó bajo esta carta${e && e.progreso ? ` (${e.progreso.orcosGimli || 0})` : ''}.`,
+      preparacion: 'Intercambia con Aragorn. (Solo si Legolas ya cumplió en una ronda anterior.)' },
+    hama: { nombre: 'Háma', titulo: 'Guardián de la puerta', pasos: [['meter', {}], canje(['theoden'])],
+      objetivo: txt('Gana 1 o más bazas antes de que se gane la Torre Negra.'), preparacion: 'Aparta 1 carta. Intercambia con Théoden.' },
+    erkenbrand: { nombre: 'Erkenbrand', titulo: 'Rohirrim', pasos: [['meter', {}], canje(['gandalfw'])],
+      objetivo: txt('Gana 3 o más bazas, incluida la última.'), preparacion: 'Aparta 1 carta. Intercambia con Gandalf el Blanco.' },
+    gamling: { nombre: 'Gamling el Viejo', titulo: 'Rohirrim', pasos: [['meter', {}], canje(['eomer'])],
+      objetivo: txt('Gana 2 o más bazas.'), preparacion: 'Aparta 1 carta. Intercambia con Éomer.' },
+    shadowfax: { nombre: 'Shadowfax', titulo: 'Mearas', pasos: [['meter', { k: 2 }], canje(['gandalfw'])],
+      objetivo: txt('Gana exactamente 2 bazas: 1 mientras tienes 2 cartas apartadas y 1 cuando no tienes ninguna.'),
+      preparacion: 'Intercambia con Gandalf. Aparta 2 cartas; al recuperarlas, recuperas ambas.' },
+
+    /* Parte 2 */
+    frodo: { nombre: 'Frodo', titulo: 'Señor del Precioso', pasos: [['carga'], ['lider']],
+      objetivo: (n, v, m, e) => `Gana exactamente ${e && e.carga ? e.carga : 'tantas cartas de Anillos como el valor de su ficha de Carga'}${e && e.carga ? ' cartas de Anillos' : ''}.`,
+      preparacion: 'Quien recibe el Anillo Único es Frodo (no puede intercambiarlo). Elige una ficha de Carga (2–5). Inicia la primera baza.' },
+    sam: { nombre: 'Sam', titulo: 'Amigo de los amigos', pasos: [canje(['frodo'])],
+      objetivo: (n, v, m, e) => `Gana al menos ${e && e.carga ? e.carga : 'tantas'} cartas de Colinas${e && e.carga ? '' : ' como la Carga de Frodo'}.`,
+      preparacion: 'Intercambia con Frodo.' },
+    smeagolL: { nombre: 'Sméagol', titulo: 'Escurridizo', pasos: [canje(['gollumS'])], lados: 2,
+      objetivo: (n, v, m, e) => (e && e.lado && e.lado[e.personajes.indexOf('smeagolL')]) ? 'Gana más bazas que Gollum.' : 'Cuando se juegue el Anillo Único: si no tienes la menor cantidad de bazas (sin empates), voltea esta carta.',
+      preparacion: 'Intercambia con Gollum. Empieza con este lado.' },
+    gollumS: { nombre: 'Gollum', titulo: 'Apestoso', pasos: [canje(['torre'])], lados: 2,
+      objetivo: (n, v, m, e) => (e && e.lado && e.lado[e.personajes.indexOf('gollumS')]) ? 'Gana menos bazas que Sméagol.' : 'Cuando se juegue el Anillo Único: si no tienes más bazas que Sméagol (sin empates), voltea esta carta.',
+      preparacion: 'Intercambia con el evento de la Torre. Empieza con este lado.' },
+    smeagolJ: { nombre: 'Sméagol', titulo: 'Jurado por el Precioso', pasos: [canje(['frodo'])], lados: 2,
+      objetivo: (n, v, m, e) => { const c = e && e.carga ? e.carga : null; return (e && e.lado && e.lado[e.personajes.indexOf('smeagolJ')]) ? `Gana exactamente ${c || 'tantas bazas como la Carga de Frodo'} bazas.` : `Gana más de ${c || 'tantas bazas como la Carga de Frodo'} bazas; si al jugarse el Anillo Único aún no lo cumples, voltea esta carta.`; },
+      preparacion: 'Intercambia con Frodo. Empieza con este lado.' },
+    gollumW: { nombre: 'Gollum', titulo: 'Malvado', pasos: [],
+      objetivo: txt('Gana 3 o más cartas de valor 2.'), preparacion: 'Sin acción de preparación.' },
+    mablung: { nombre: 'Mablung y Damrod', titulo: 'Montaraces de Ithilien', pasos: [canje(['faramir'])],
+      objetivo: txt('Gana 1 o más bazas y solo cartas de Bosques, Sombras o Haradrim (nada de Colinas, Montañas, Anillos, Cansancio ni Torres).'),
+      preparacion: 'Intercambia con Faramir.' },
+    faramir: { nombre: 'Faramir', titulo: 'Capitán de Gondor', pasos: [canje(['boromir']), canje(['frodo'])],
+      objetivo: txt('Después de que se juegue la Torre Negra, gana 2 o más bazas.'), preparacion: 'Intercambia con Boromir y con Frodo.' },
+    smeagolM: { nombre: 'Sméagol', titulo: 'Desdichado', pasos: [canje(['gollumW', 'gollumE'])],
+      objetivo: txt('Gana exactamente 1 carta de valor 2.'), preparacion: 'Intercambia con Gollum.' },
+    gollumE: { nombre: 'Gollum', titulo: 'Siervo del Precioso', pasos: [['canjeCansancio']],
+      objetivo: txt('Gana todas las Colinas que Sam no necesite para cumplir su objetivo exacto.'),
+      preparacion: 'Intercambia con cualquier personaje (si tienes una carta de Cansancio, debes intercambiarla).' },
+    gollumA: { nombre: 'Gollum', titulo: 'Amigo de Shelob', pasos: [canje(['shelob']), canje(['shelob'])],
+      objetivo: txt('No ganes ninguna baza. Puedes jugar Cansancio sin perder el capítulo.'), preparacion: 'Intercambia con Shelob y luego otra vez.' },
+    shelob: { nombre: 'Shelob', titulo: 'Engendro de Ungoliant', pasos: [['shelob']],
+      objetivo: txt('No ganes ninguna baza.'), preparacion: 'Aparta 4 cartas boca abajo y toma los cuatro 8.' },
+    samA: { nombre: 'Sam', titulo: 'Portador del Anillo', pasos: [],
+      objetivo: txt('Gana todas las bazas que Frodo no gane, salvo las 2 últimas. Gana más bazas que Frodo.'),
+      preparacion: 'Quien tiene el Anillo Único es Sam.' },
+    frodoP: { nombre: 'Frodo', titulo: 'Picado por Shelob', pasos: [],
+      objetivo: txt('Gana la primera baza. No ganes más bazas después de que Sam gane una.'), preparacion: 'Sin acción de preparación.' },
+    gorbag: { nombre: 'Gorbag', titulo: 'Orco de Minas Morgul', pasos: [canje(['shagrat']), ['lider']],
+      objetivo: n => n === 3 ? 'Si inicias con Montañas, pierden. Gana solo las 2 últimas bazas.' : 'Si inicias con Montañas, pierden. Gana solo la penúltima baza.',
+      preparacion: '3 jugadores: inicia la primera baza. 4 jugadores: intercambia con Shagrat.' },
+    shagrat: { nombre: 'Shagrat', titulo: 'Capitán de Cirith Ungol', pasos: [canje(['gorbag']), ['lider']],
+      objetivo: txt('Si inicias con Bosques, pierden. Gana solo la última baza.'), preparacion: 'Intercambia con Gorbag. Inicia la primera baza.' }
+  };
+  PERSONAJES.viejo1 = PERSONAJES.viejo2 = PERSONAJES.viejo;
+  const NOMBRES_BASE = { viejo1: 'viejo', viejo2: 'viejo' };
+
+  const CABALLOS = {
+    hasufel: { nombre: 'Hasufel', regla: 'Al terminar la ronda debes tener una carta apartada cuyo valor sea igual a tus bazas ganadas. Agrega la carta perdida a tu mano y aparta 1 carta.' },
+    firefoot: { nombre: 'Firefoot', regla: 'Solo puedes apartar Colinas o Sombras, si puedes.' },
+    arod: { nombre: 'Arod', regla: 'Debes apartar 1 carta de Bosques (Legolas) o de Montañas (Gimli), si puedes.' },
+    snowmane: { nombre: 'Snowmane', regla: 'Aparta una segunda carta (solo 5 o más, si puedes). Al cumplir tu objetivo o quedarte sin cartas, recuperas ambas.' }
+  };
+
+  const JINETES = {}, REGALOS = {};
+  const EVENTOS = {
+    entish: { nombre: 'Entish', regla: 'Hablas despacio y juegas 1 baza tarde: al jugar, lanzas la carta que está bajo la ficha de la Torre Blanca y pones allí una carta de tu mano, boca arriba.' },
+    fangorn: { nombre: 'Bosque de Fangorn', regla: 'Se quitan las Colinas y se agregan las cartas de Bosque de Fangorn (9–16). Los Bosques van del 1 al 16.' },
+    wormtongue: { nombre: 'El consejo de Lengua de Serpiente', regla: 'Se reparten primero 4 cartas a cada uno y se eligen personajes (empieza quien reparte); después se reparte el resto.' },
+    helm: { nombre: 'El Abismo de Helm', regla: 'Cuatro rondas, cada una con reglas propias. Fallar un objetivo no hace perder (salvo el de Aragorn).' },
+    caballos: { nombre: 'Los caballos de Rohan', regla: 'Hasufel, Firefoot, Snowmane y Arod. Quien tiene una carta apartada puede cambiarla con otra de su mano, pero no recuperarla hasta cumplir su objetivo o quedarse sin cartas.' },
+    voz: { nombre: 'La Voz de Saruman', regla: 'Quien tiene la Torre Negra es Saruman. Debe intercambiar con Gandalf y no puede pasar la Torre Negra. Si alguien inicia con una Torre, pierden.' },
+    palantir: { nombre: 'El Palantír', regla: 'Se forma un mazo con las 8 Sombras. Antes de cada baza Pippin revela la primera carta y suma su valor a la carta que juega. Pippin gana los empates.' },
+    barad: { nombre: 'La sombra de Barad-dûr', regla: 'La Torre Blanca queda en el evento; Gollum intercambia con él para tomarla.' },
+    marismas: { nombre: 'Las Ciénagas de los Muertos', regla: 'Nadie puede iniciar con Sombras; quien lo haga hace perder el capítulo.' },
+    nazgul: { nombre: 'Espectros con alas', regla: 'Frodo no puede iniciar con Anillos; si lo hace, pierden.' },
+    huestes: { nombre: 'Las huestes de Sauron', regla: 'Tras la preparación, cada jugador agrega 1 carta de Orcos a su mano.' },
+    puerta: { nombre: 'La Puerta Negra', regla: 'Un Cansancio queda en el evento. Frodo debe intercambiar su carta de mayor valor por él y no puede jugarlo en la primera baza.' },
+    haradrim: { nombre: 'Los Haradrim', regla: 'Se agregan el Mûmakil y cartas de Haradrim al mazo, y se reparten cartas extra.' },
+    henneth: { nombre: 'Henneth Annûn', regla: 'Cualquier personaje puede intercambiar con la carta del evento en lugar de con otro personaje (no la Torre Negra). Se usan los Anillos 6 y 7 en vez de los Cansancios.' },
+    recuerdos: { nombre: 'Recuerdos de un hermano', regla: 'Faramir y Boromir deben usarse en la misma ronda.' },
+    estanque: { nombre: 'El Estanque Prohibido', regla: 'Sméagol (Desdichado) y Gollum (Malvado) deben usarse en la misma ronda.' },
+    morgul: { nombre: 'Minas Morgul', regla: 'La Torre Blanca queda en el evento y no se puede tomar.' },
+    escaleras: { nombre: 'Las Escaleras', regla: 'Tras la preparación, cada jugador decide si toma la carta Primer Escalón (el último debe tomarla si nadie lo hizo). Quien la tiene debe cumplir su objetivo antes que los demás.' },
+    oscuridad: { nombre: 'Oscuridad impenetrable', regla: 'Los intercambios son simultáneos. Se toman las cartas Primer Escalón y Último Escalón, por personajes distintos: se cumplen los objetivos en ese orden.' },
+    torech: { nombre: 'Torech Ungol', regla: 'Hay una carta perdida boca abajo. Tras su preparación, Sam la toma y pasa una carta a Shelob.' },
+    cirith: { nombre: 'Torre de Cirith Ungol', regla: 'Sin Torres ni Cansancios; se agregan los cuatro 8. Sam asigna los personajes tras revelar cada uno 1 carta, y luego intercambia con la carta perdida.' },
+    luz: { nombre: 'Luz de Eärendil', regla: 'Se descarta al jugar una carta en una baza cuyo palo inicial sea Sombras: ganas la baza (vence a cualquier carta).' }
+  };
+
+  const cap = (n, ord, titulo, personajes, obligatorios, resumen, extra = {}) =>
+    ({ n, img: String(n).replace('½', 'b'), titulo, personajes, obligatorios, resumen, amenaza: 0, evento: null, eventos: [], larga: false, voz: null,
+      regalos: {}, jinetes: {}, noRequeridos: [], mazo: 1, ...extra });
+
+  // Los resúmenes son propios (no traducen el texto de las cartas).
+  const CAPITULOS = [
+    cap('19', 1, 'La partida de Boromir', ['aragorn', 'boromir', 'legolas', 'gimli'], ['aragorn', 'boromir'],
+      'Aragorn encuentra a Boromir herido junto al río. Antes de morir, confiesa su error y cuenta que los orcos se llevaron a los hobbits.', { auto: { id: 'aragorn', carta: 'T1' } }),
+    cap('20', 2, 'Los Jinetes de Rohan', ['aragorn', 'eomer', 'gimli', 'legolas'], ['aragorn', 'eomer'],
+      'Éomer y su compañía, con prisa por regresar, ofrecen caballos a los viajeros y los dejan seguir su camino.', { auto: { id: 'aragorn', carta: 'T1' } }),
+    cap('21', 3, 'Los Uruk-hai', ['grishnakh', 'ugluk', 'merry', 'pippin'], ['grishnakh', 'ugluk', 'merry'],
+      'Los Uruk-hai cargan a Merry y a Pippin sin pausa, relevándose en el camino hacia Isengard.', { auto: { id: 'ugluk', carta: 'T1' } }),
+    cap('22', 4, 'Fangorn', ['treebeard', 'quickbeam', 'merry', 'pippin'], ['treebeard', 'quickbeam'],
+      'En el bosque, Treebeard presenta su nombre con toda calma y los hobbits descubren lo lento que es el idioma de los Ents.',
+      { auto: { id: 'treebeard', carta: 'T1' }, eventos: ['fangorn', 'entish'] }),
+    cap('23', 5, 'El Jinete Blanco', ['viejo1', 'viejo2', 'aragorn', 'gimli', 'legolas'], ['viejo1', 'viejo2', 'aragorn'],
+      'Un anciano de blanco se acerca a los tres cazadores. Nadie sabe aún si es amigo o enemigo, hasta que se revela su nombre.',
+      { auto: { id: 'aragorn', carta: 'T1' }, eventos: ['viejos'] }),
+    cap('24', 6, 'El Rey en la Sala Dorada', ['gandalfw', 'theoden', 'eowyn', 'eomer'], ['gandalfw', 'theoden', 'eowyn'],
+      'Gandalf invita a Théoden a empuñar de nuevo la espada, y el rey recupera la firmeza.', { auto: null, evento: 'wormtongue', eventos: ['wormtongue'] }),
+    cap('25', 7, 'El Abismo de Helm', ['aragornl', 'theoden', 'gimlic', 'legolasc', 'hama', 'erkenbrand', 'gamling', 'eomer', 'gandalfw'], ['aragornl'],
+      'Aragorn y Éomer sobre el Muro Profundo: el estruendo de los arietes, y un destello de luz revela el peligro de las puertas.',
+      { larga: true, rondas: 4, evento: 'helm', eventos: ['helm'], sinTorres: true }),
+    cap('25½', 8, 'Los caballos de Rohan', ['aragorn', 'eomer', 'theoden', 'legolas', 'gimli'], ['aragorn', 'eomer', 'theoden'],
+      'Éomer presta caballos a los forasteros: Hasufel para Aragorn y otro más ligero, Arod, para Legolas.',
+      { auto: { id: 'aragorn', carta: 'T1' }, eventos: ['caballos'], sinCanje: true, caballos: true }),
+    cap('26', 9, 'La inundación de Isengard', ['treebeard', 'beechbone', 'quickbeam', 'saruman'], ['treebeard', 'beechbone', 'quickbeam'],
+      'Al caer la noche, las aguas lavan la inmundicia de Saruman mientras los Ents derriban las puertas de Isengard.',
+      { auto: { id: 'treebeard', carta: 'T1' }, eventos: ['fangorn', 'entish'] }),
+    cap('27', 10, 'La Voz de Saruman', ['saruman', 'gandalfw', 'theoden', 'eomer', 'legolas', 'gimli'], ['saruman', 'gandalfw'],
+      'Los vencedores llegan a los pies de Orthanc, negra y brillante como si estuviera mojada.',
+      { auto: { id: 'saruman', carta: 'T2' }, evento: 'voz', eventos: ['voz'] }),
+    cap('28', 11, 'El Palantír', ['gandalfw', 'pippin', 'shadowfax', 'merry'], ['gandalfw', 'pippin', 'shadowfax'],
+      'Gandalf concluye que Pippin no mintió, pero que fue un necio honrado al mirar en la piedra.',
+      { auto: { id: 'pippin', carta: 'T2' }, evento: 'palantir', eventos: ['palantir'] }),
+    cap('29', 12, 'La doma de Gollum', ['frodo', 'sam', 'gollumS', 'smeagolL'], ['frodo', 'gollumS', 'smeagolL'],
+      'Tras la noche en las lomas de Emyn Muil, Frodo y Sam dejan de huir y deben ver cómo domar a Gollum.',
+      { mazo: 2, auto: { id: 'frodo', carta: 'R1' }, evento: 'barad', eventos: ['barad'] }),
+    cap('30', 13, 'El paso de las Ciénagas', ['frodo', 'sam', 'gollumS', 'smeagolJ'], ['frodo', 'gollumS', 'smeagolJ'],
+      'Tres días de marcha al amparo de la sombra y sin descanso, con Gollum de guía.',
+      { mazo: 2, auto: { id: 'frodo', carta: 'R1' }, evento: 'barad', eventos: ['barad', 'marismas'] }),
+    cap('31', 14, 'La Puerta Negra', ['frodo', 'sam', 'gollumW', 'smeagolJ'], ['frodo', 'sam', 'gollumW'],
+      'Ante la puerta, los hobbits ven el movimiento de ejércitos hacia Mordor y a Gollum lleno de miedo.',
+      { mazo: 2, auto: { id: 'frodo', carta: 'R1' }, evento: 'puerta', eventos: ['puerta', 'nazgul', 'huestes'] }),
+    cap('31½', 15, 'Los Haradrim', ['frodo', 'sam', 'faramir', 'mablung'], ['frodo', 'faramir', 'mablung'],
+      'Sam asegura haber visto un Mûmak, y nadie en casa le creerá jamás.',
+      { mazo: 2, auto: { id: 'frodo', carta: 'R1' }, evento: 'puerta', eventos: ['puerta', 'haradrim'] }),
+    cap('32', 16, 'La ventana del Oeste', ['frodo', 'sam', 'faramir', 'boromir', 'smeagolJ', 'smeagolM', 'gollumW'], [],
+      'Faramir lleva a los viajeros a Henneth Annûn, la ventana tras la cascada, donde se rememora a Boromir.',
+      { mazo: 2, auto: { id: 'frodo', carta: 'R1' }, larga: true, evento: 'henneth', eventos: ['henneth'], grupos: true }),
+    cap('33', 17, 'Las escaleras de Cirith Ungol', ['frodo', 'sam', 'smeagolM', 'gollumW'], ['frodo', 'smeagolM'],
+      'Gollum los conduce al primer escalón: queda mucho por subir, y con cuidado.',
+      { mazo: 2, auto: { id: 'frodo', carta: 'R1' }, evento: 'morgul', eventos: ['morgul', 'escaleras'] }),
+    cap('34', 18, 'La guarida de Shelob', ['frodo', 'sam', 'smeagolM', 'gollumE'], ['frodo', 'sam', 'gollumE'],
+      'Bajo la sombra de las montañas se abre el túnel de Torech Ungol, de aire fétido, que Gollum llama el camino.',
+      { mazo: 2, auto: { id: 'frodo', carta: 'R1' }, evento: 'morgul', eventos: ['morgul', 'oscuridad'] }),
+    cap('35', 19, 'Shelob', ['frodo', 'sam', 'shelob', 'gollumA'], ['frodo', 'sam', 'shelob'],
+      'En la oscuridad de Torech Ungol, la hija de Ungoliant acecha. Frodo lleva la luz de Galadriel.',
+      { mazo: 2, auto: { id: 'frodo', carta: 'R1' }, evento: 'torech', eventos: ['torech', 'luz'], luz: 'frodo' }),
+    cap('36', 20, 'Las decisiones del maestro Samsagaz', ['samA', 'frodoP', 'gorbag', 'shagrat'], ['samA', 'frodoP', 'gorbag'],
+      'Cuando las nubes de Gorgoroth se disipan, Sam debe decidir si carga con el Anillo para salvar a su amo.',
+      { mazo: 2, auto: { id: 'samA', carta: 'R1' }, evento: 'cirith', eventos: ['cirith', 'luz'], luz: 'samA' })
+  ];
+
+  /* Grupos del capítulo 32 según el número de jugadores. */
+  const GRUPOS32 = {
+    3: [{ nombre: 'Recuerdos de un hermano', personajes: ['frodo', 'faramir', 'boromir'], evento: 'recuerdos' },
+        { nombre: 'El Estanque Prohibido', personajes: ['frodo', 'smeagolM', 'gollumW'], evento: 'estanque' },
+        { nombre: 'Frodo, Sam y Sméagol', personajes: ['frodo', 'sam', 'smeagolJ'], evento: null }],
+    4: [{ nombre: 'Recuerdos de un hermano', personajes: ['frodo', 'faramir', 'boromir', 'smeagolJ'], evento: 'recuerdos' },
+        { nombre: 'El Estanque Prohibido', personajes: ['frodo', 'smeagolM', 'gollumW', 'sam'], evento: 'estanque' }]
+  };
+
+  const DATOS2 = { PALOS, PERSONAJES, CAPITULOS, JINETES, REGALOS, EVENTOS, CABALLOS, GRUPOS32, NOMBRE_ESPECIAL, NOMBRES_BASE };
+  if (typeof module !== 'undefined') module.exports = DATOS2; else g.DATOS2 = DATOS2;
+})(typeof window !== 'undefined' ? window : globalThis);

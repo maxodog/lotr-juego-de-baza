@@ -1,7 +1,24 @@
 /* Interfaz. Las reglas están en motor.js y las decisiones de los bots en bots.js. */
 (function () {
-  const { PALOS, PERSONAJES, CAPITULOS, JINETES, REGALOS, EVENTOS } = DATOS;
-  const M = MOTOR;
+  let PALOS, PERSONAJES, CAPITULOS, JINETES, REGALOS, EVENTOS, M, BOT;
+  let JUEGO = 'comunidad';
+  let JUEGO_AJ = 'comunidad'; // juego al que pertenecen el capítulo, superados y progreso de «ajustes»
+  const NOMBRE_JUEGO = { comunidad: 'La Comunidad del Anillo', torres: 'Las Dos Torres' };
+  // Cambia entre los juegos (La Comunidad del Anillo / Las Dos Torres): datos, reglas y bots.
+  function enlazar(j) {
+    JUEGO = j;
+    const D = j === 'torres' ? DATOS2 : DATOS;
+    ({ PALOS, PERSONAJES, CAPITULOS, JINETES, REGALOS, EVENTOS } = D);
+    M = j === 'torres' ? MOTOR2 : MOTOR;
+    BOT = j === 'torres' ? BOTS2 : BOTS;
+  }
+  const TT = () => JUEGO === 'torres';
+  // Clave de imagen: las cartas de Las Dos Torres llevan el prefijo tt_ en el paquete.
+  const ALIAS_TT = { anillo_si: 'anillo_color', anillo_no: 'anillo_gris' };
+  const K = k => (JUEGO === 'torres' && !/^(mapa)$/.test(k) ? 'tt_' + (ALIAS_TT[k] || k) : k);
+  const url = k => ARTE.url(K(k));
+  const tiene = k => ARTE.tiene(K(k));
+  const imgCap = c => (c.img !== undefined ? c.img : c.n);
 
   const $ = s => document.querySelector(s);
   const escena = $('#escena'), vista = $('#vista'), modal = $('#modal'), zoom = $('#zoom'), efectos = $('#efectos');
@@ -15,12 +32,29 @@
     leer() { try { return JSON.parse(localStorage.getItem('lotr-bazas')) || {}; } catch { return {}; } },
     guardar(d) { try { localStorage.setItem('lotr-bazas', JSON.stringify(d)); } catch { /* sin almacenamiento */ } }
   };
-  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Normal', voz: true, musica: true, sonidos: true, superados: [], progreso: {}, ...memoria.leer() };
+  const ajustes = { capitulo: 1, jugadores: 4, finAnticipado: true, velocidad: 'Normal', voz: true, musica: true, sonidos: true, superados: [], progreso: {}, juego: 'comunidad', juegos: {}, ...memoria.leer() };
+  if (!ajustes.juegos) ajustes.juegos = {};
+  if (ajustes.juego !== 'torres') ajustes.juego = 'comunidad';
+  enlazar(ajustes.juego); JUEGO_AJ = ajustes.juego;
   // Nombres anteriores del ritmo: el antiguo «Lenta» es el nuevo «Normal».
   ajustes.velocidad = { Lenta: 'Normal', Normal: 'Rápido', 'Rápida': 'Rápido' }[ajustes.velocidad] || ajustes.velocidad;
   if (!VELOCIDADES[ajustes.velocidad]) ajustes.velocidad = 'Normal';
   if (!ajustes.progreso) ajustes.progreso = {};
-  const guardarAjustes = () => memoria.guardar(ajustes);
+  // Cada juego guarda aparte su capítulo, capítulos superados y progreso; los de arriba son los del juego activo.
+  const guardarAjustes = () => {
+    ajustes.juegos[JUEGO_AJ] = { capitulo: ajustes.capitulo, superados: ajustes.superados, progreso: ajustes.progreso };
+    ajustes.juego = JUEGO_AJ;
+    memoria.guardar(ajustes);
+  };
+  function cambiarJuego(j) {
+    if (j === JUEGO_AJ) { enlazar(j); return; }
+    ajustes.juegos[JUEGO_AJ] = { capitulo: ajustes.capitulo, superados: ajustes.superados, progreso: ajustes.progreso };
+    const g = ajustes.juegos[j] || { capitulo: 1, superados: [], progreso: {} };
+    ajustes.capitulo = g.capitulo; ajustes.superados = g.superados; ajustes.progreso = g.progreso;
+    JUEGO_AJ = j;
+    enlazar(j);
+    guardarAjustes();
+  }
 
   let J = null;          // partida en curso
   let manejadores = {};  // acciones de los botones visibles
@@ -28,9 +62,10 @@
 
   /* ---------- música y sonidos (desde el paquete propio o la carpeta audio/) ----------
      La música y los sonidos se decodifican y suenan con Web Audio; la narración usa un <audio>. */
-  const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], victoria: ['m_victoria'], derrota: ['m_derrota'] };
+  const LISTAS = { menu: ['m_menu'], comunidad: ['m_comunidad1', 'm_comunidad2', 'm_comunidad3'], torres: ['m_torres1', 'm_torres2', 'm_torres3', 'm_torres4'], victoria: ['m_victoria'], derrota: ['m_derrota'] };
+  const listaJuego = () => (JUEGO === 'torres' ? 'torres' : 'comunidad');
   // Ganancia por pista (igualada según el volumen medio de cada archivo)
-  const GANANCIA = { m_menu: 0.85, m_comunidad1: 1, m_comunidad2: 0.75, m_comunidad3: 0.85, m_victoria: 0.5, m_derrota: 0.6 };
+  const GANANCIA = { m_menu: 0.85, m_comunidad1: 1, m_comunidad2: 0.75, m_comunidad3: 0.85, m_torres1: 0.85, m_torres2: 0.85, m_torres3: 0.85, m_torres4: 0.85, m_victoria: 0.5, m_derrota: 0.6 };
   const audioUrl = k => ARTE.voz('audio/' + k + '.mp3');
   let listaActual = null, deseada = null, pistas = [], indice = 0, fichaMusica = 0, ultimoSonido = 0;
   // Todo el audio (música y sonidos) va por Web Audio: en iPhone es lo único que suena de forma fiable.
@@ -94,7 +129,14 @@
     if (!ctx) { estadoMusica = 'sin Web Audio'; return; }
     estadoMusica = 'cargando';
     let buf;
-    try { buf = await bufferDe(k); } catch { if (ficha === fichaMusica) estadoMusica = 'no se pudo decodificar'; return; }
+    try { buf = await bufferDe(k); } catch {
+      if (ficha === fichaMusica) {
+        estadoMusica = 'no se pudo decodificar';
+        // Sin las pistas de Las Dos Torres se usa la música de la Comunidad.
+        if (lista === 'torres' && /^m_torres/.test(k)) { pistas = LISTAS.comunidad.filter(audioUrl); indice = 0; if (pistas.length) tocarPista(); }
+      }
+      return;
+    }
     if (ficha !== fichaMusica || !buf) return;
     const f = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime;
     f.buffer = buf; f.connect(g); g.connect(ctx.destination);
@@ -117,7 +159,8 @@
     deseada = lista;
     if (!ajustes.musica || !lista) { apagarMusica(); return; }
     if (listaActual === lista) return;
-    const ps = LISTAS[lista].filter(audioUrl);
+    let ps = LISTAS[lista].filter(audioUrl);
+    if (!ps.length && lista === 'torres') ps = LISTAS.comunidad.filter(audioUrl);
     if (!ps.length) { apagarMusica(); return; }
     ++fichaMusica;
     listaActual = lista; pistas = ps; indice = Math.floor(Math.random() * Math.min(ps.length, 2)); // empieza por una pista corta
@@ -180,48 +223,80 @@
   /* ---------- textos ---------- */
   const valor = M.valor;
   function nombreCarta(c) {
+    if (TT()) {
+      if (c === 'T1') return 'Torre Blanca';
+      if (c === 'T2') return 'Torre Negra';
+      if (c === 'A8') return 'Mûmakil (8)';
+      if (c[0] === 'A') return 'Haradrim';
+      if (c[0] === 'O') return 'Orcos';
+      if (c[0] === 'X') return 'Cansancio';
+      if (c === 'R1') return 'Anillo Único';
+      if (c[0] === 'F' && valor(c) > 8) return `${valor(c)} del Bosque de Fangorn`;
+    }
     if (c === 'R1') return 'Anillo Único';
     if (c === 'F9') return 'Viejo Hombre Sauce (9)';
     if (c === 'B5') return 'Balrog (5)';
     return `${valor(c)} de ${PALOS[c[0]].nombre}`;
   }
   const nombre = p => p === YO ? 'Tú' : J.nombres[p];
-  const personaje = p => J.e.personajes[p] ? PERSONAJES[J.e.personajes[p]].nombre : '—';
+  const personaje = p => J.e.personajes[p] ? PERSONAJES[TT() ? idVisible(J.e, p) : J.e.personajes[p]].nombre : '—';
   const quien = p => p === -1 ? 'la carta perdida' : (J.e.personajes[p] ? `${nombre(p)} (${personaje(p)})` : nombre(p));
-  const imgPersonaje = (id, n) => id === 'frodo' ? `p_frodo${n === 3 ? 3 : 4}` : `p_${id}`;
+  const DOS_LADOS = ['legolas', 'gimli', 'eowyn', 'aragornl', 'gorbag'];
+  // Identidad visible de un personaje (los dos Ancianos de Blanco son idénticos hasta voltearse).
+  function idVisible(e, p) {
+    const id = e.personajes[p];
+    if (id === 'viejo1' || id === 'viejo2') return e.volteados ? e.viejos[id] : 'viejo';
+    return id;
+  }
+  function imgPersonaje(id, n, e, p) {
+    if (TT()) {
+      if (id === 'viejo1' || id === 'viejo2') id = 'viejo';
+      if (e && p !== undefined && p !== null) id = idVisible(e, p) || id;
+      let k = 'p_' + id;
+      if (DOS_LADOS.includes(id)) k += n === 3 ? '_3' : '_4';
+      if (e && p !== undefined && p !== null && e.lado && e.lado[p] === 1 && ['smeagolL', 'gollumS', 'smeagolJ'].includes(id)) k += '_b';
+      return k;
+    }
+    return id === 'frodo' ? `p_frodo${n === 3 ? 3 : 4}` : `p_${id}`;
+  }
   const listaY = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1];
   const verbo = (p, yo, otro) => p === YO ? yo : otro;
 
   /* ---------- cartas y zoom con traducción ---------- */
   const esRio = img => J && J.e && J.e.evento === 'anduin' && /^V\d$/.test(img) ? ' rio' : '';
   const carta = (img, z, extra = '', atrib = '', contenido = '') =>
-    `<div class="carta ${z ? 'zoomable' : ''} ${extra}${esRio(img)}" ${z ? `data-z="${z}"` : ''} ${atrib}><img src="${ARTE.url(img)}" alt="" draggable="false">${contenido}</div>`;
+    `<div class="carta ${z ? 'zoomable' : ''} ${extra}${esRio(img)}" ${z ? `data-z="${z}"` : ''} ${atrib}><img src="${url(img)}" alt="" draggable="false">${contenido}</div>`;
 
   const caja = (l, t, w, h, tam, html) =>
     `<div class="tr" style="left:${l}%;top:${t}%;width:${w}%;height:${h}%;font-size:${tam}px">${html}</div>`;
 
   /* Carta ampliada. Solo se traduce el texto inferior de los personajes (y el resumen del relato, a pedido). */
   function ampliada(clave, altoCarta) {
-    const [tipo, id, n] = clave.split(':');
+    const [tipo, id, n, lado] = clave.split(':');
     const k = altoCarta / 600;
     let img, w = altoCarta * 5 / 7, h = altoCarta, capas = '';
     if (tipo === 'c' || tipo === 'i') img = id;
     else if (tipo === 'p') {
       const P = PERSONAJES[id], jug = +n || 4;
-      img = imgPersonaje(id, jug);
-      const largo = (P.objetivo(jug) + P.preparacion).length;
+      let obj;
+      if (TT()) {
+        const falso = { n: jug, lado: [lado === '1' ? 1 : 0], personajes: [id], viejos: null, volteados: false, carga: null };
+        obj = P.objetivo(jug, null, null, falso);
+        img = imgPersonaje(id, jug, falso, 0);
+      } else { obj = P.objetivo(jug); img = imgPersonaje(id, jug); }
+      const largo = (obj + P.preparacion).length;
       const tam = (largo > 150 ? 15.5 : largo > 110 ? 17 : 19) * k;
-      capas = caja(4, 71, 92, 26.5, tam, `<div>✦ ${P.objetivo(jug)}${id === 'frodo' ? ` <small>(${jug} jugadores)</small>` : ''}</div><div style="margin-top:${6 * k}px">🔨 ${P.preparacion}</div>`);
+      capas = caja(4, 71, 92, 26.5, tam, `<div>✦ ${obj}${id === 'frodo' && !TT() ? ` <small>(${jug} jugadores)</small>` : ''}</div><div style="margin-top:${6 * k}px">🔨 ${P.preparacion}</div>`);
     } else if (tipo === 'libro') {
-      img = 'libro' + id;
+      img = 'libro' + id;  // id = clave de imagen del capítulo
       w = Math.min(vertical ? 596 : 860, altoCarta * 7 / 5 * 0.95); h = w * 5 / 7;
     } else if (tipo === 'relato') {
       const cap = CAPITULOS[+id - 1];
-      img = 'relato' + id;
+      img = 'relato' + imgCap(cap);
       capas = caja(10, 5.5, 80, 13, 30 * k, `<b>Capítulo ${cap.n}</b>`) +
         caja(9, 21, 82, 56, 26 * k, `${cap.resumen}<div style="margin-top:${14 * k}px;font-size:${15 * k}px;opacity:.7">Resumen del relato</div>`);
     }
-    return { ancho: w, alto: h, html: `<img class="base" src="${ARTE.url(img)}" alt="">${ARTE.tiene(img) ? capas : ''}` };
+    return { ancho: w, alto: h, html: `<img class="base" src="${url(img)}" alt="">${tiene(img) ? capas : ''}` };
   }
 
   let zoomClave = null;
@@ -271,7 +346,7 @@
     const el = document.createElement('div');
     el.className = 'volando';
     el.style.cssText = `left:${desde.x}px;top:${desde.y}px;width:${desde.w}px;height:${desde.h}px`;
-    el.innerHTML = `<img src="${ARTE.url(img)}" alt="">`;
+    el.innerHTML = `<img src="${url(img)}" alt="">`;
     escena.appendChild(el);
     const dx = hasta.x + hasta.w / 2 - (desde.x + desde.w / 2), dy = hasta.y + hasta.h / 2 - (desde.y + desde.h / 2);
     const s = hasta.w / desde.w;
@@ -359,7 +434,7 @@
     f.className = 'fantasma';
     f.style.width = a.origen.w + 'px';
     f.style.height = a.origen.h + 'px';
-    f.innerHTML = `<img src="${ARTE.url(a.c)}" alt="">`;
+    f.innerHTML = `<img src="${url(a.c)}" alt="">`;
     escena.appendChild(f);
     a.fantasma = f;
     a.el.classList.add('arrastrada');
@@ -402,7 +477,7 @@
     const accion = accionDeDrop(a.c, bajo.dataset.drop);
     const hasta = destinoVisual(bajo.dataset.drop) || desde;
     limpiarArrastre(a);
-    const panel = bajo.dataset.drop.startsWith('p:') || bajo.dataset.drop === 'perdida';
+    const panel = bajo.dataset.drop.startsWith('p:') || bajo.dataset.drop === 'perdida' || bajo.dataset.drop === 'pool' || ['meter', 'reponer', 'revelar'].includes(J.e.fase);
     volar(panel ? 'dorso' : a.c, desde, hasta, { ms: 260, desvanecer: panel }).then(() => {
       if (!accion) { J.sel = a.c; J.pideAnillo = true; pintar(); return; }
       J.yaVolo = true;
@@ -415,6 +490,7 @@
   function destinoVisual(drop) {
     if (drop === 'mesa') return zona(`[data-slot="${YO}"]`);
     if (drop === 'perdida') return zona('.perdida .carta');
+    if (drop === 'pool') return zona('.pool .carta');
     return zona(`[data-panel="${drop.slice(2)}"] .retrato`) || zona(`[data-panel="${drop.slice(2)}"]`);
   }
 
@@ -424,7 +500,8 @@
     switch (e.fase) {
       case 'jugar': return M.cartasJugables(e, YO).includes(c) ? ['mesa'] : [];
       case 'primera': case 'apartar': case 'guardar': return ['mesa'];
-      case 'dar': return M.cartasPasables(e, YO).includes(c) ? t.destinos.map(a => a === -1 ? 'perdida' : 'p:' + a) : [];
+      case 'meter': case 'reponer': case 'revelar': return cartasAccion(e).includes(c) ? ['mesa'] : [];
+      case 'dar': return M.cartasPasables(e, YO).includes(c) ? t.destinos.map(a => a === -1 ? 'perdida' : (a === -2 ? 'pool' : 'p:' + a)) : [];
       case 'devolver': return M.cartasPasables(e, YO).includes(c) ? ['p:' + t.a] : [];
     }
     return [];
@@ -432,20 +509,24 @@
   function accionDeDrop(c, drop) {
     const e = J.e;
     switch (e.fase) {
-      case 'jugar': return c === 'R1' ? null : { t: 'jugar', c, ganar: false };
+      case 'jugar': return c === 'R1' ? null : (J.usaLuz ? { t: 'jugar', c, ganar: false, luz: true } : { t: 'jugar', c, ganar: false });
       case 'primera': case 'apartar': case 'guardar': return { t: e.fase, c };
-      case 'dar': return { t: 'dar', a: drop === 'perdida' ? -1 : +drop.slice(2), c };
+      case 'meter': case 'reponer': case 'revelar': return { t: e.fase, c };
+      case 'dar': return { t: 'dar', a: drop === 'perdida' ? -1 : (drop === 'pool' ? -2 : +drop.slice(2)), c };
       case 'devolver': return { t: 'devolver', c };
     }
     return null;
   }
 
   /* ---------- menú ---------- */
-  const duracion = c => c.grupos ? 'Especial (2 rondas)' : (c.larga ? 'Larga (varias rondas)' : 'Corta (1 ronda)');
+  const duracion = c => c.grupos ? (TT() ? 'Especial (una ronda por grupo)' : 'Especial (2 rondas)') : (c.rondas ? `Asedio (${c.rondas} rondas)` : (c.larga ? 'Larga (varias rondas)' : 'Corta (1 ronda)'));
   const textoAmenaza = c => c.amenaza === 4 ? 'Jinetes Negros (1–4)' : (c.amenaza === 7 ? 'Amenazas (1–7)' : 'Sin Amenazas');
 
+  // Grupos de un capítulo (La Comunidad: dentro del capítulo; Dos Torres: según el número de jugadores).
+  const grupos = (cap, n) => (TT() ? (cap.grupos ? M.gruposDe(cap, n) : null) : cap.grupos);
   /* Portada: elección del juego (más adelante, las expansiones). */
-  const JUEGOS = [{ id: 'comunidad', nombre: 'La Comunidad del Anillo', detalle: 'Juego base · 18 capítulos', img: 'portada' }];
+  const JUEGOS = [{ id: 'comunidad', nombre: 'La Comunidad del Anillo', detalle: 'La Comunidad del Anillo · 18 capítulos', img: 'portada' },
+    { id: 'torres', nombre: 'Las Dos Torres', detalle: 'Las Dos Torres · 20 capítulos', img: 'tt_portada' }];
   // Etiqueta de la cantidad de participantes: solo, "Tú + N bots"; en línea, personas conectadas + bots.
   function etiquetaParticipantes(n) {
     const humanos = RED_J.rol === 'anfitrion' ? RED_J.invitados.filter(g => g.link).length + 1 : 1;
@@ -455,24 +536,25 @@
     return `${humanos} personas ${bots ? `+ ${bots} bot${bots > 1 ? 's' : ''}` : '(sin bots)'}`;
   }
   function portada() {
+    if (JUEGO !== JUEGO_AJ) enlazar(JUEGO_AJ);
     if (J) J.activa = false;
     J = null;
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
     redibujar = () => { if (modal.classList.contains('oculto')) portada(); };
     if (RED_J.rol) cerrarSala();
-    manejadores = { jugar: () => menu(), enLinea: () => sala(), musica: () => { alternarMusica(); portada(); } };
+    manejadores = { jugar: j => { if (j) cambiarJuego(j); menu(); }, enLinea: () => { sala(); }, _enLinea: () => sala(), musica: () => { alternarMusica(); portada(); } };
     poner('menu');
     vista.innerHTML = `
       <div class="portada">
         <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
-        <div class="anillo-portada"><img src="${ARTE.url('anillo_si')}" alt=""></div>
+        <div class="anillo-portada"><img src="${url('anillo_si')}" alt=""></div>
         <h1>El Señor de los Anillos<small>Juego de bazas</small></h1>
         <div class="juegos">${JUEGOS.map((g, i) => `
-          <div class="juego-caja" data-act="jugar" style="animation-delay:${200 + i * 120}ms">
+          <div class="juego-caja ${g.id === JUEGO ? 'sel' : ''}" data-act="jugar:${g.id}" style="animation-delay:${200 + i * 120}ms">
             <div class="tapa"><img src="${ARTE.url(g.img)}" alt=""></div>
             <span>${g.detalle}</span>
           </div>`).join('')}</div>
-        <div class="fila botones-portada"><button class="grande jugar" data-act="jugar">Jugar</button>
+        <div class="fila botones-portada"><button class="grande jugar" data-act="jugar:${JUEGO}">Jugar ${NOMBRE_JUEGO[JUEGO]}</button>
         <button class="grande sec en-linea" data-act="enLinea">Jugar en línea</button></div>
         <div class="pie">Beta · juego cooperativo: solo con bots o con amigos en línea</div>
       </div>`;
@@ -489,6 +571,7 @@
   }
 
   function menu() {
+    if (JUEGO !== JUEGO_AJ) enlazar(JUEGO_AJ);
     if (J) J.activa = false;
     J = null;
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
@@ -496,10 +579,11 @@
     poner('menu');
     if (RED_J.rol === 'anfitrion') difundir({ t: 'espera', nombres: nombresLobby() });
     const c = CAPITULOS[ajustes.capitulo - 1];
-    const pr = ajustes.progreso[c.n];
+    const ci = ajustes.capitulo; // clave del capítulo en progreso y superados
+    const pr = ajustes.progreso[ci];
     manejadores = {
       cap: n => {
-        const nuevo = Math.max(1, Math.min(18, +n));
+        const nuevo = Math.max(1, Math.min(CAPITULOS.length, +n));
         if (nuevo === ajustes.capitulo) return;
         omitirRelato = 0;
         dirMenu = nuevo > ajustes.capitulo ? 1 : -1;
@@ -509,40 +593,41 @@
       vel: v => { ajustes.velocidad = v; guardarAjustes(); menu(); },
       fin: () => { ajustes.finAnticipado = !ajustes.finAnticipado; guardarAjustes(); menu(); },
       comenzar: () => { if (performance.now() - ultimoDeslizar > 500) comenzarCapitulo(false); },
-      reiniciar: () => { delete ajustes.progreso[c.n]; guardarAjustes(); omitirRelato = c.n; menu(); },
+      reiniciar: () => { delete ajustes.progreso[ci]; guardarAjustes(); omitirRelato = ci; menu(); },
       reglas: () => reglas(),
       cargar: () => elegirPaquete(),
       musica: () => { alternarMusica(); menu(); },
       portada: () => portada(),
       verSala: () => salaAnfitrion(),
-      quitar: async () => { await ARTE.quitar(); fondo(); menu(); }
+      quitar: async () => { await ARTE.quitar(TT() ? 'torres' : 'comunidad'); fondo(); menu(); }
     };
-    const ob = c.grupos ? c.grupos.flatMap(g => g.obligatorios) : c.obligatorios;
-    const nombres = (c.grupos ? c.grupos.flatMap(g => g.personajes) : c.personajes).map(id => {
+    const gruposC = grupos(c, ajustes.jugadores);
+    const ob = gruposC ? gruposC.flatMap(g => g.obligatorios || g.personajes) : c.obligatorios;
+    const nombres = (gruposC ? gruposC.flatMap(g => g.personajes) : c.personajes).map(id => {
       const hecho = pr && pr.completados.includes(id);
       return `<span class="chip-p ${ob.includes(id) ? 'oblig' : ''} ${hecho ? 'hecho' : ''}">${PERSONAJES[id].nombre.replace(/ son of .*| Gamgee| Brandybuck| Took| Greenleaf/, '')}</span>`;
     }).join('');
     const evento = c.evento === 'moria' ? 'Eventos de Moria (Puertas, Tumba de Balin, Larga Oscuridad y Puente)'
-      : (c.evento ? EVENTOS[c.evento].nombre : '—');
-    const regalos = Object.entries(c.regalos).map(([id, r]) => `${REGALOS[r].nombre} → ${PERSONAJES[id].nombre}`).join(' · ');
-    const avance = pr ? `<div class="avance">En curso: ronda ${pr.rondas + 1}${c.larga ? ` · completados ${M.requeridos(c).filter(x => pr.completados.includes(x)).length}/${M.requeridos(c).length}` : ''}${c.evento === 'moria' ? ` · eventos ${pr.eventos.length}/4` : ''}${c.grupos ? ` · grupos ${pr.grupos.length}/2` : ''}</div>` : '';
+      : (TT() ? ((c.eventos || []).filter(x => EVENTOS[x]).map(x => EVENTOS[x].nombre).join(' · ') || '—') : (c.evento ? EVENTOS[c.evento].nombre : '—'));
+    const regalos = Object.entries(c.regalos || {}).map(([id, r]) => `${REGALOS[r].nombre} → ${PERSONAJES[id].nombre}`).join(' · ');
+    const avance = pr ? `<div class="avance">En curso: ronda ${pr.rondas + 1}${c.larga ? ` · completados ${M.requeridos(c, ajustes.jugadores).filter(x => pr.completados.includes(x)).length}/${M.requeridos(c, ajustes.jugadores).length}` : ''}${c.evento === 'moria' ? ` · eventos ${pr.eventos.length}/4` : ''}${gruposC ? ` · grupos ${pr.grupos.length}/${gruposC.length}` : ''}</div>` : '';
     vista.innerHTML = `
       <button class="sec volver-portada" data-act="portada" aria-label="Portada">‹ Inicio</button>
       ${RED_J.rol === 'anfitrion' ? `<div class="aviso-sala" data-act="verSala">Sala ${RED_J.codigo} · ${RED_J.invitados.filter(g => g.link).length + 1} jugadores${RED_J.invitados.filter(g => g.link).length + 1 > ajustes.jugadores ? ' · <b>elige 4 participantes</b>' : ''} · <u>ver sala</u></div>` : ''}
       <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
-      <div class="titulo"><span>La Comunidad del Anillo</span><small>Juego de bazas cooperativo</small></div>
+      <div class="titulo"><span>${NOMBRE_JUEGO[JUEGO]}</span><small>Juego de bazas cooperativo</small></div>
       <div class="selector">
-        <div class="libro zoomable ${dirMenu > 0 ? 'viene-der' : dirMenu < 0 ? 'viene-izq' : ''}" data-z="libro:${c.n}" data-act="comenzar"><img src="${ARTE.url('libro' + c.n)}" alt=""></div>
+        <div class="libro zoomable ${dirMenu > 0 ? 'viene-der' : dirMenu < 0 ? 'viene-izq' : ''}" data-z="libro:${imgCap(c)}" data-act="comenzar"><img src="${url('libro' + imgCap(c))}" alt=""></div>
         <div class="ficha">
-          <div class="cap-num">Capítulo ${c.n}${ajustes.superados.includes(c.n) ? ' <span class="sello">★ Superado</span>' : ''}</div>
+          <div class="cap-num">Capítulo ${c.n}${ajustes.superados.includes(ci) ? ' <span class="sello">★ Superado</span>' : ''}</div>
           <h2>${c.titulo}</h2>
           <div class="datos-cap"><b>Personajes</b><div class="chips">${nombres}</div>
           <div class="lineas"><div><b>Duración:</b> ${duracion(c)}</div><div><b>Amenaza:</b> ${textoAmenaza(c)}</div>
           <div><b>Evento:</b> ${evento}</div>${regalos ? `<div><b>Regalos:</b> ${regalos}</div>` : ''}</div>${avance}</div>
         </div>
       </div>
-      ${ARTE.conPaquete() && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad()} de 166). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
-      <div class="capitulos-num">${CAPITULOS.map(k => `<button class="num ${k.n === c.n ? 'sel' : ''} ${ajustes.superados.includes(k.n) ? 'ok' : ''} ${ajustes.progreso[k.n] ? 'curso' : ''}" data-act="cap:${k.n}">${k.n}</button>`).join('')}</div>
+      ${!TT() && ARTE.conPaquete('comunidad') && ARTE.incompleto() ? `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad('comunidad')} de 166). <u>Toca aquí para cargar el mis-cartas.json nuevo.</u></div>` : ''}
+      <div class="capitulos-num ${CAPITULOS.length > 18 ? 'largo' : ''}">${CAPITULOS.map((k, i) => `<button class="num ${i + 1 === ci ? 'sel' : ''} ${ajustes.superados.includes(i + 1) ? 'ok' : ''} ${ajustes.progreso[i + 1] ? 'curso' : ''}" data-act="cap:${i + 1}">${k.n}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>
           <div class="seg">${[3, 4].map(n => `<button class="${ajustes.jugadores === n ? 'activo' : ''}" data-act="jug:${n}">${etiquetaParticipantes(n)}</button>`).join('')}</div></div>
@@ -552,8 +637,8 @@
           <button data-act="comenzar" class="grande">${pr ? 'Continuar capítulo' : 'Comenzar capítulo'}</button>
           ${pr ? '<button class="sec" data-act="reiniciar">Reiniciar</button>' : ''}
           <button class="sec" data-act="reglas">Reglas</button>
-          ${ARTE.conPaquete() ? '<button class="sec" data-act="quitar">Quitar mis cartas</button>'
-            : (ARTE.enCarpeta() ? '' : '<button class="sec" data-act="cargar">Cargar mis cartas</button>')}
+          ${ARTE.conPaquete(TT() ? 'torres' : 'comunidad') ? '<button class="sec" data-act="quitar">Quitar mis cartas</button>'
+            : ((!TT() && ARTE.enCarpeta()) ? '' : `<button class="sec" data-act="cargar">Cargar mis cartas${TT() ? ' (Dos Torres)' : ''}</button>`)}
         </div>
       </div>`;
     dirMenu = 0;
@@ -573,7 +658,7 @@
       if (!activo) return;
       activo = false;
       const dx = (ev.clientX - sx) / escala, dy = (ev.clientY - sy) / escala;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) { ultimoDeslizar = performance.now(); manejadores.cap(c.n + (dx < 0 ? 1 : -1)); }
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) { ultimoDeslizar = performance.now(); manejadores.cap(ci + (dx < 0 ? 1 : -1)); }
     });
     ajustarLibro();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarLibro);
@@ -581,7 +666,7 @@
 
   /* ---------- cartas propias ---------- */
   function fondo() {
-    document.body.style.backgroundImage = ARTE.tiene('mapa') ? `url("${ARTE.url('mapa')}")` : '';
+    document.body.style.backgroundImage = tiene('mapa') ? `url("${url('mapa')}")` : '';
   }
   function elegirPaquete() {
     const campo = document.createElement('input');
@@ -594,7 +679,7 @@
         fondo(); menu();
         if (!quedo) ventana('<div class="caja"><div>Cartas cargadas, pero este navegador no permite guardarlas: habrá que cargarlas de nuevo al volver.</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>');
       } catch (err) {
-        ventana(`<div class="caja"><div>No se pudo leer el archivo. Elige <b>mis-cartas.json</b>.</div><div class="nota">${esc(String(err && err.message || err)).slice(0, 120)}</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
+        ventana(`<div class="caja"><div>No se pudo leer el archivo. Elige <b>${TT() ? 'mis-cartas-torres.json' : 'mis-cartas.json'}</b>.</div><div class="nota">${esc(String(err && err.message || err)).slice(0, 120)}</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
       }
     };
     campo.click();
@@ -613,7 +698,7 @@
       return ventana(`<div class="caja"><h2>Faltan asientos</h2><div>Hay ${RED_J.invitados.filter(g => g.link).length + 1} personas en la sala: elige «Tú + 3 bots» (4 participantes).</div><div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
     }
     const cap = CAPITULOS[ajustes.capitulo - 1];
-    const pr = ajustes.progreso[cap.n] || null;
+    const pr = ajustes.progreso[ajustes.capitulo] || null;
     if (cap.evento === 'moria') {
       const disp = M.eventosDisponibles(cap.n, pr, ajustes.jugadores);
       if (disp.length > 1) return elegirEvento(disp, ev => comenzar(ev, mismaMesa));
@@ -637,8 +722,8 @@
     cerrarModal(); ocultarZoom(); detenerVoz(); limpiarEfectos();
     if (J) J.activa = false;
     const cap = CAPITULOS[ajustes.capitulo - 1];
-    const pr = ajustes.progreso[cap.n] || null;
-    const e = M.nuevaRonda({ capitulo: cap.n, jugadores: ajustes.jugadores, finAnticipado: ajustes.finAnticipado, progreso: pr, evento });
+    const pr = ajustes.progreso[ajustes.capitulo] || null;
+    const e = M.nuevaRonda({ capitulo: ajustes.capitulo, jugadores: ajustes.jugadores, finAnticipado: ajustes.finAnticipado, progreso: pr, evento });
     const previo = J;
     limpiarAmbiente();
     J = {
@@ -650,10 +735,10 @@
     const ronda = (pr ? pr.rondas : 0) + 1;
     anotar(`— Capítulo ${e.capitulo}${cap.larga || cap.grupos ? `, ronda ${ronda}` : ''}${e.evento && EVENTOS[e.evento] ? ` · ${EVENTOS[e.evento].nombre}` : ''} —`);
     if (e.perdidas.length) anotar(`Carta${e.perdidas.length > 1 ? 's' : ''} perdida${e.perdidas.length > 1 ? 's' : ''}: ${e.perdidas.map(nombreCarta).join(', ')}.`);
-    if (e.evento !== 'espejo') anotar(`${nombre(e.portador)} ${e.portador === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
+    if (!TT() && e.evento !== 'espejo') anotar(`${nombre(e.portador)} ${e.portador === YO ? 'recibes' : 'recibe'} el Anillo Único.`);
     const P0 = J;
-    const jugar = async () => { redibujar = pintar; poner('comunidad'); await repartir(P0); if (P0.activa) bucle(P0); };
-    const conRelato = ronda === 1 && omitirRelato !== cap.n;
+    const jugar = async () => { redibujar = pintar; poner(listaJuego()); await repartir(P0); if (P0.activa) bucle(P0); };
+    const conRelato = ronda === 1 && omitirRelato !== ajustes.capitulo;
     omitirRelato = 0;
     if (RED_J.rol) enviarRonda(J, conRelato);
     if (conRelato) relato(jugar); else jugar();
@@ -667,9 +752,9 @@
     vista.innerHTML = '';
     let traducido = false;
     const dibujar = () => {
-      const a = ampliada('relato:' + cap.n, vertical ? Math.min(680, alto - 440) : 540);
-      const original = `<img class="base" src="${ARTE.url('relato' + cap.n)}" alt="">`;
-      const hayCarta = ARTE.tiene('relato' + cap.n);
+      const a = ampliada('relato:' + J.e.capitulo, vertical ? Math.min(680, alto - 440) : 540);
+      const original = `<img class="base" src="${url('relato' + imgCap(cap))}" alt="">`;
+      const hayCarta = tiene('relato' + imgCap(cap));
       abrirModal(`
       <div class="relato">
         <div class="ampliada" data-act="alternar" style="width:${a.ancho}px;height:${a.alto}px;cursor:pointer">${traducido || !hayCarta ? a.html : original}</div>
@@ -701,7 +786,7 @@
       if (b && b.disabled && !bloqueado()) { b.disabled = false; const n = modal.querySelector('.espera-voz'); if (n) n.remove(); }
     };
     const narra = ajustes.voz && cap.voz && ARTE.voz(cap.voz);
-    if (narra) { apagarMusica(); narrar(cap); } else poner('comunidad');
+    if (narra) { apagarMusica(); narrar(cap); } else poner(listaJuego());
     dibujar();
   }
 
@@ -709,20 +794,24 @@
   function reglasEspeciales(cap, P, seguir) {
     const e = P.e;
     const nom = id => PERSONAJES[id] ? PERSONAJES[id].nombre.replace(/ son of .*| Gamgee| Brandybuck| Took| Greenleaf/, '') : id;
-    const ev = e.evento && EVENTOS[e.evento] ? EVENTOS[e.evento] : null;
+    const ev = !TT() && e.evento && EVENTOS[e.evento] ? EVENTOS[e.evento] : null;
+    const evsTT = TT() ? (e.eventos || []).filter(x => EVENTOS[x]).map(x => ({ id: x, ...EVENTOS[x] })) : [];
     const bloques = [];
+    if (TT() && cap.caballos) bloques.push(`<h3>Caballos de Rohan</h3><ul>${Object.entries(DATOS2.CABALLOS).map(([id, c]) => `<li><b>${c.nombre}:</b> ${c.regla}</li>`).join('')}</ul>`);
+    if (TT() && cap.rondas) bloques.push(`<h3>Cuatro rondas</h3><p>El asedio se juega en ${cap.rondas} rondas, con más cartas y más Orcos cada vez. Fallar un objetivo no pierde la ronda, salvo el de Aragorn (pierden el capítulo). Si tras la ronda ${cap.rondas} falta algún personaje, también pierden el capítulo.</p>`);
     if (cap.amenaza) bloques.push(`<h3>${textoAmenaza(cap)}</h3><p>Los personajes con Amenaza toman una carta de ${cap.amenaza === 4 ? 'Jinete Negro (1–4)' : 'Amenaza (1–7)'} y su objetivo depende de ese número (por ejemplo, ganar exactamente esa cantidad de bazas, o la carta de ese valor).${cap.personajes.includes('strider') ? ' Solo Strider elige ganar MÁS o MENOS bazas que su número.' : ''}</p>`);
     const jin = Object.entries(cap.jinetes || {});
     if (jin.length) bloques.push(`<h3>Jinetes Negros</h3><ul>${jin.map(([id, j]) => `<li><b>${nom(id)} · ${JINETES[j].nombre}:</b> ${JINETES[j].regla}</li>`).join('')}</ul>`);
     const reg = Object.entries(cap.regalos || {});
     if (reg.length) bloques.push(`<h3>Regalos</h3><ul>${reg.map(([id, r]) => `<li><b>${nom(id)} · ${REGALOS[r].nombre}:</b> ${REGALOS[r].regla}</li>`).join('')}</ul>`);
-    if (cap.grupos) bloques.push('<h3>Dos grupos</h3><p>El capítulo se juega en dos rondas, una por cada grupo.</p>');
-    else if (cap.larga) bloques.push('<h3>Capítulo largo</h3><p>Los personajes que cumplen quedan completados. Se juegan rondas hasta completarlos a todos; si alguien falla, se repite la ronda conservando lo completado.</p>');
-    if (!ev && !bloques.length) return seguir();
+    if (cap.grupos) bloques.push(TT() ? `<h3>${M.gruposDe(cap, e.n).length} grupos</h3><p>El capítulo se juega en una ronda por cada grupo, en el orden que se quiera. Si alguien falla, se repite esa ronda.</p>` : '<h3>Dos grupos</h3><p>El capítulo se juega en dos rondas, una por cada grupo.</p>');
+    else if (cap.larga && !cap.rondas) bloques.push('<h3>Capítulo largo</h3><p>Los personajes que cumplen quedan completados. Se juegan rondas hasta completarlos a todos; si alguien falla, se repite la ronda conservando lo completado.</p>');
+    if (!ev && !evsTT.length && !bloques.length) return seguir();
     const dibujar = () => {
       abrirModal(`<div class="caja ancha reglas-previas"><h2>Reglas especiales · Capítulo ${cap.n}</h2>
         <div class="scroll" style="max-height:${vertical ? alto - 360 : 400}px">
           ${ev ? `<div class="evento sin-accion">${carta('e_' + e.evento, 'i:e_' + e.evento)}<div><b>${ev.nombre}</b><p>${ev.regla}</p></div></div>` : ''}
+          ${evsTT.map(x => `<div class="evento sin-accion">${carta('e_' + x.id, 'i:e_' + x.id)}<div><b>${x.nombre}</b><p>${x.regla}</p></div></div>`).join('')}
           ${bloques.join('')}
         </div>
         <div class="fila"><button data-act="seguir" class="grande">Continuar</button></div></div>`);
@@ -793,7 +882,7 @@
     const pila = document.createElement('div');
     pila.className = 'mazo-reparto';
     pila.style.cssText = `left:${mazo.x}px;top:${mazo.y}px;width:${mazo.w}px;height:${mazo.h}px`;
-    const dorso = ARTE.url('dorso');
+    const dorso = url('dorso');
     pila.innerHTML = `<img class="h h3" src="${dorso}" alt=""><img class="h h2" src="${dorso}" alt=""><img class="h h1" src="${dorso}" alt=""><b>${total}</b>`;
     escena.appendChild(pila);
     const cuenta = pila.querySelector('b');
@@ -832,7 +921,7 @@
         await Promise.all(mias.map(({ el, c, i }) => espera(i * 35).then(async () => {
           const base = el.style.transform;
           await el.animate([{ transform: base }, { transform: base + ' rotateY(90deg)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' }).finished;
-          el.querySelector('img').src = ARTE.url(c);
+          el.querySelector('img').src = url(c);
           await el.animate([{ transform: base + ' rotateY(90deg)' }, { transform: base }], { duration: 150, easing: 'ease-out', fill: 'forwards' }).finished;
         })));
         await espera(120);
@@ -864,7 +953,7 @@
     const el = document.createElement('div');
     el.className = 'volando';
     el.style.cssText = `left:${desde.x}px;top:${desde.y}px;width:${desde.w}px;height:${desde.h}px`;
-    el.innerHTML = `<img src="${ARTE.url('dorso')}" alt="">`;
+    el.innerHTML = `<img src="${url('dorso')}" alt="">`;
     escena.appendChild(el);
     const dx = hasta.x + hasta.w / 2 - (desde.x + desde.w / 2), dy = hasta.y + hasta.h / 2 - (desde.y + desde.h / 2);
     const k = Math.min(1, hasta.w / desde.w) * 0.9;
@@ -880,7 +969,7 @@
     el.className = 'volando en-mano';
     const x = zm.x + p.left, y = zm.y + p.top, giro = p.ang * 180 / Math.PI;
     el.style.cssText = `left:${x}px;top:${y}px;width:${F.w}px;height:${F.h}px;transform-origin:50% 85%`;
-    el.innerHTML = `<img src="${ARTE.url('dorso')}" alt="">`;
+    el.innerHTML = `<img src="${url('dorso')}" alt="">`;
     escena.appendChild(el);
     // el pivote (50 % / 85 %) de la carta sale del pivote del mazo
     const dx = (desde.x + desde.w / 2) - (x + F.w / 2), dy = (desde.y + desde.h * 0.85) - (y + F.h * 0.85), s = desde.w / F.w;
@@ -914,10 +1003,15 @@
   function textoEspera(e, p) {
     switch (e.fase) {
       case 'grupo': return `${nombre(p)} elige el grupo…`;
-      case 'elegir': return `${nombre(p)} está eligiendo personaje…`;
+      case 'elegir': return e.eligePor !== null && e.eligePor !== undefined ? `${nombre(p)} asigna los personajes…` : `${nombre(p)} está eligiendo personaje…`;
       case 'jugar': return `Turno de ${quien(p)}…`;
       case 'lider': return `${quien(p)} elige quién inicia…`;
       case 'dar': case 'devolver': return `${quien(p)} prepara un intercambio…`;
+      case 'meter': return `${quien(p)} elige qué carta meter…`;
+      case 'reponer': return `${quien(p)} deja otra carta boca arriba…`;
+      case 'revelar': return `${quien(p)} elige qué carta revelar…`;
+      case 'paso': return `${quien(p)} decide si toma un Paso…`;
+      case 'valor': return `${quien(p)} elige…`;
     }
     return `${quien(p)} prepara su carta…`;
   }
@@ -929,9 +1023,9 @@
       let accion, prob = null;
       if (P.aire && P.aire.length && !(e.tarea && e.tarea.simultaneo && (e.fase === 'dar' || e.fase === 'devolver'))) { await soltarAire(P); pintar(); }
       if (p === YO) {
-        P.sel = null; P.botones = []; P.mensaje = ''; P.pideAnillo = false;
+        P.sel = null; P.botones = []; P.mensaje = ''; P.pideAnillo = false; P.usaLuz = false;
         accion = await pedir(P);
-        P.sel = null; P.botones = []; P.nuevas = []; P.pideAnillo = false;
+        P.sel = null; P.botones = []; P.nuevas = []; P.pideAnillo = false; P.usaLuz = false;
       } else if (P.humanos.includes(p) && (accion = await esperarRemoto(P, p))) {
         // jugada de un invitado
       } else {
@@ -941,7 +1035,7 @@
         const inicio = Date.now();
         await espera(60);
         if (!P.activa) return;
-        const d = BOTS.decidir(e);
+        const d = BOT.decidir(e);
         accion = d.accion; prob = d.prob;
         await espera(Math.max(0, VELOCIDADES[ajustes.velocidad] * (e.fase === 'jugar' ? 0.75 : 1) - (Date.now() - inicio)));
       }
@@ -974,6 +1068,49 @@
           break;
         case 'elegir':
           anotar(`${nombre(v.p)}: elige a ${PERSONAJES[v.id].nombre}.`, mio ? '' : pct);
+          break;
+        case 'revelar':
+          anotar(`${quien(v.p)} revela ${nombreCarta(v.c)}.`);
+          await aviso(`${quien(v.p)} revela ${nombreCarta(v.c)}.`, 1);
+          break;
+        case 'carga':
+          anotar(`${quien(v.p)} elige la Carga ${v.v}.`);
+          await aviso(`${quien(v.p)} elige la ficha de Carga ${v.v}.`);
+          break;
+        case 'colina':
+          anotar(`${quien(v.p)}: la Colina elegida es ${v.v}.`);
+          await aviso(`${quien(v.p)}: valor de Colina ${v.v}.`);
+          break;
+        case 'frente':
+          anotar(`${quien(v.p)} deja ${v.cartas.map(nombreCarta).join(', ')} boca arriba frente a él.`);
+          await aviso(`${quien(v.p)} deja ${v.cartas.map(nombreCarta).join(', ')} boca arriba frente a sí.`, 0.9);
+          break;
+        case 'entish':
+          anotar(`${quien(v.p)} deja ${nombreCarta(v.c)} bajo la ficha de la Torre Blanca (Entish).`);
+          await aviso(`${quien(v.p)} deja ${nombreCarta(v.c)} bajo la ficha (Entish): jugará una baza atrasado.`, 1.1);
+          break;
+        case 'meter':
+          anotar(`${quien(v.p)} mete 1 carta bajo su personaje${v.p === YO || P.prueba ? ': ' + nombreCarta(v.c) : ''}.`, mio ? '' : ` [prueba: ${nombreCarta(v.c)}]`);
+          await aviso(`${quien(v.p)} mete 1 carta bajo su personaje.`, 0.8);
+          break;
+        case 'paso':
+          anotar(`${quien(v.p)} toma el ${v.v === 'primero' ? 'Primer' : 'Último'} Paso.`);
+          await aviso(`${quien(v.p)} toma el ${v.v === 'primero' ? 'Primer' : 'Último'} Paso.`);
+          break;
+        case 'voltea':
+          if (v.viejos) { anotar('Los dos Ancianos de Blanco se voltean: se descartan sus bazas.'); pintar(); await aviso('Los Ancianos de Blanco se voltean y se descartan sus bazas.', 1.5); }
+          else { anotar(`${quien(v.p)} voltea su carta.`); pintar(); await aviso(`${quien(v.p)} voltea su carta.`, 1.1); }
+          break;
+        case 'cambioPool':
+          anotar(`${quien(v.p)} cambia con la carta del evento: deja ${nombreCarta(v.c)} y toma ${nombreCarta(v.toma)}.`);
+          await aviso(`${quien(v.p)} cambia con la carta del evento: toma ${nombreCarta(v.toma)}.`, 1.1);
+          break;
+        case 'cambiar':
+          anotar(`${quien(v.p)} cambia su carta metida por una de su mano.`);
+          break;
+        case 'mumakil':
+          anotar('Mûmakil: todos juegan otra carta en la misma baza.');
+          await aviso('Mûmakil: cada jugador juega otra carta en esta baza.', 1.2);
           break;
         case 'tomaPerdida':
           anotar(`${quien(v.p)} agrega a su mano: ${v.cartas.map(nombreCarta).join(', ')}.`);
@@ -1047,8 +1184,8 @@
           break;
         }
         case 'recuperar':
-          anotar(`${quien(v.p)} recupera su carta guardada.`);
-          await aviso(`${quien(v.p)} recupera su carta guardada.`, 0.8);
+          anotar(`${quien(v.p)} recupera ${TT() ? 'sus cartas metidas' : 'su carta guardada'}.`);
+          await aviso(`${quien(v.p)} recupera ${TT() ? 'sus cartas metidas' : 'su carta guardada'}.`, 0.8);
           break;
         case 'cuerno':
           anotar(`Cuerno de Gondor: ${quien(v.p)} tiene más cartas de ${listaY(v.palos.map(s => PALOS[s].nombre))}.`);
@@ -1060,7 +1197,7 @@
           P.mensaje = `Inicia ${quien(v.p)}.`;
           break;
         case 'revela':
-          anotar(`Bosque Viejo: se revela ${nombreCarta(v.c)}.`);
+          anotar(`${TT() ? 'Palantír' : 'Bosque Viejo'}: se revela ${nombreCarta(v.c)}.`);
           await pausa(0.5);
           break;
         case 'balrog':
@@ -1089,9 +1226,9 @@
         case 'baza': {
           const reg = P.e.historial[v.numero - 1];
           P.volteando = P.mesa.filter(j => j.oculta && j.p !== YO).map(j => j.p);
-          anotar(v.p === null ? `Baza ${v.numero}: nadie la gana (el Bosque Viejo la supera).` : `Baza ${v.numero}: gana ${quien(v.p)}.`);
+          anotar(v.p === null ? (TT() ? `Baza ${v.numero}: nadie la gana.` : `Baza ${v.numero}: nadie la gana (el Bosque Viejo la supera).`) : `Baza ${v.numero}: gana ${quien(v.p)}.`);
           P.mostrarBaza = reg;
-          P.mensaje = v.p === null ? 'El Bosque Viejo supera la carta ganadora: nadie gana la baza.'
+          P.mensaje = v.p === null ? (TT() ? 'Nadie gana la baza: se aparta y inicia el mismo jugador.' : 'El Bosque Viejo supera la carta ganadora: nadie gana la baza.')
             : (v.p === YO ? `Ganas la baza ${v.numero}.` : `${quien(v.p)} gana la baza ${v.numero}.`);
           if (v.p === null && v.rev) await animarSauce(v.rev);
           if (P.e.evento === 'anduin' && v.p !== null) {
@@ -1110,7 +1247,7 @@
         case 'derrota': {
           const t = { brujo: `${quien(v.p)} solo podía iniciar con Anillos (Rey Brujo): pierden la ronda.`,
             terror: `${quien(v.p)} solo podía iniciar con Colinas (Terror): pierden la ronda.`,
-            balrog: 'El Balrog supera la suma de la baza: pierden la ronda.' }[v.razon];
+            balrog: 'El Balrog supera la suma de la baza: pierden la ronda.', ...RAZONES_TT(v) }[v.razon];
           anotar(t);
           if (v.razon === 'balrog') { P.mensaje = t; pintar(); await romperPuente(); }
           await aviso(t, 1.6);
@@ -1120,6 +1257,17 @@
     }
   }
 
+  const RAZONES_TT = v => ({
+    orcos: `${v.p !== null && v.p !== undefined ? quien(v.p) : 'Alguien'} solo podía iniciar con Orcos o Haradrim (no pueden iniciar una baza): pierden.`,
+    cansancio: `${v.p !== null && v.p !== undefined ? quien(v.p) : 'Alguien'} jugó Cansancio sin iniciar la baza: pierden.`,
+    marismas: `${v.p !== null && v.p !== undefined ? quien(v.p) : 'Alguien'} tuvo que iniciar con Sombras (Ciénagas de los Muertos): pierden.`,
+    voz: `${v.p !== null && v.p !== undefined ? quien(v.p) : 'Alguien'} tuvo que iniciar con una Torre (Voz de Saruman): pierden.`,
+    nazgul: `${v.p !== null && v.p !== undefined ? quien(v.p) : 'Alguien'} tuvo que iniciar con Anillos (Nazgûl): pierden.`,
+    haradrim: 'Se ganó una carta de Haradrim junto con una de Sombras: pierden.',
+    theoden: 'Théoden ganó una carta de valor 8: pierden.',
+    aragorn: 'Aragorn no cumplió su objetivo: pierden el capítulo.',
+    asedio: 'Terminó la última ronda sin completar a todos: pierden el capítulo.'
+  });
   async function vueloGrupo(cartas, desdeF, hasta) {
     const desde = desdeF();
     if (!desde || !hasta) return;
@@ -1139,7 +1287,7 @@
     const el = document.createElement('div');
     el.className = 'volando sauce';
     el.style.cssText = `left:${cx - w / 2}px;top:${cy - h / 2}px;width:${w}px;height:${h}px;transform-origin:50% 50%`;
-    el.innerHTML = `<img src="${ARTE.url(carta)}" alt="">`;
+    el.innerHTML = `<img src="${url(carta)}" alt="">`;
     escena.appendChild(el);
     const dx = meta.x + meta.w / 2 - cx, dy = meta.y + meta.h / 2 - cy, k = meta.w / w;
     sonido();
@@ -1173,10 +1321,15 @@
     const e = P.e, r = e.resultado, cap = CAPITULOS[e.capitulo - 1];
     const pr = r.progreso;
     const invitado = RED_J.rol === 'invitado';
+    // Asedio del Abismo de Helm: si se pierde el capítulo, se empieza de nuevo.
+    const asedio = TT() && !!cap.rondas;
+    const capPerdido = asedio && !r.capituloGanado && (!!r.derrota || pr.rondas >= cap.rondas);
     if (invitado) { /* el progreso lo guarda el anfitrión */ } else if (r.capituloGanado) {
       if (!ajustes.superados.includes(e.capitulo)) ajustes.superados.push(e.capitulo);
       delete ajustes.progreso[e.capitulo];
-    } else if (cap.larga || cap.grupos) ajustes.progreso[e.capitulo] = pr;
+    } else if (capPerdido) delete ajustes.progreso[e.capitulo];
+    else if (cap.larga || cap.grupos) ajustes.progreso[e.capitulo] = asedio && !r.victoria ? ajustes.progreso[e.capitulo] || pr : pr;
+    if (asedio && !invitado && !capPerdido && !r.capituloGanado) ajustes.progreso[e.capitulo] = pr;
     guardarAjustes();
     pintar();
     if (r.mithril !== null) brilloMithril(r.mithril);
@@ -1185,21 +1338,23 @@
       const ok = r.cumplidos[p];
       const marca = r.mithril === p ? '<span class="estado hecho">✔ Cota de Mithril</span>'
         : (ok ? '<span class="estado hecho">✔ Cumplido</span>' : '<span class="estado fallo">✘ No cumplido</span>');
-      return `<tr><td>${nombre(p)}</td><td><b>${PERSONAJES[id].nombre}</b></td><td class="obj">${objetivoTexto(p, true)}</td><td class="marca">${marca}</td></tr>`;
+      return `<tr><td>${nombre(p)}</td><td><b>${PERSONAJES[TT() ? (idVisible(e, p) || id) : id].nombre}</b></td><td class="obj">${objetivoTexto(p, true)}</td><td class="marca">${marca}</td></tr>`;
     }).join('');
-    const largo = cap.larga || cap.grupos;
+    const largo = (cap.larga || cap.grupos) && !capPerdido;
     let estadoCap = '';
     if (largo && !r.capituloGanado) {
-      const faltan = cap.grupos ? [0, 1].filter(g => !pr.grupos.includes(g)).map(g => `Grupo ${g + 1}`)
-        : M.requeridos(cap).filter(x => !pr.completados.includes(x)).map(x => PERSONAJES[x].nombre);
+      const faltan = TT() ? M.faltantes(e, pr) : (cap.grupos ? [0, 1].filter(g => !pr.grupos.includes(g)).map(g => `Grupo ${g + 1}`)
+        : M.requeridos(cap).filter(x => !pr.completados.includes(x)).map(x => PERSONAJES[x].nombre));
       if (cap.evento === 'moria') faltan.push(...['puertas', 'tumba', 'oscuridad', 'puente'].filter(x => !pr.eventos.includes(x)).map(x => EVENTOS[x].nombre));
       estadoCap = `<div class="nota">Falta completar: ${faltan.join(', ') || '—'}.${pr.mithril ? ' La Cota de Mithril ya se usó.' : ''}</div>`;
     }
     const titulo = r.capituloGanado ? 'Capítulo superado' : (r.victoria ? 'Ronda superada' : 'Derrota');
     const siguiente = r.capituloGanado && e.capitulo < CAPITULOS.length;
     abrirModal(`<div class="caja resultado-caja ${r.victoria ? 'gano' : 'perdio'}">
-      <h2>${titulo} · Capítulo ${cap.n}</h2>
-      ${r.derrota ? `<div class="nota">${{ brujo: 'Rey Brujo: no se pudo evitar iniciar con Anillos.', terror: 'Terror: no se pudo evitar iniciar con Colinas.', balrog: 'El Balrog superó la suma de una baza.' }[r.derrota.razon]}</div>` : ''}
+      <h2>${capPerdido ? 'Capítulo perdido' : titulo} · Capítulo ${cap.n}</h2>
+      ${r.derrota ? `<div class="nota">${{ brujo: 'Rey Brujo: no se pudo evitar iniciar con Anillos.', terror: 'Terror: no se pudo evitar iniciar con Colinas.', balrog: 'El Balrog superó la suma de una baza.', ...RAZONES_TT({ p: r.derrota.p, razon: r.derrota.razon }) }[r.derrota.razon]}</div>` : ''}
+      ${capPerdido ? '<div class="nota">El capítulo se pierde: hay que empezarlo de nuevo.</div>' : ''}
+      ${e.viejos && !e.volteados && !r.derrota ? '<div class="nota">Los Ancianos de Blanco no llegaron a voltearse: pierden.</div>' : ''}
       ${r.anticipado && !r.derrota ? '<div class="nota">Ronda terminada antes: el resultado ya era seguro.</div>' : ''}
       ${r.mithril !== null ? `<div class="nota">Se usó la Cota de Mithril para ${PERSONAJES[e.personajes[r.mithril]].nombre}.</div>` : ''}
       <table class="resultado">${filas}</table>${estadoCap}
@@ -1207,7 +1362,8 @@
       <div class="fila">${invitado ? '<button class="sec" data-act="registro">Registro</button><button class="sec" data-act="salirSala">Salir de la sala</button>' : `
         ${siguiente ? '<button data-act="siguiente">Siguiente capítulo</button>' : ''}
         ${largo && r.victoria && !r.capituloGanado ? '<button data-act="ronda">Siguiente ronda</button>' : ''}
-        ${!r.victoria ? `<button data-act="ronda">${largo ? 'Reintentar ronda' : 'Reintentar'}</button>` : ''}
+        ${!r.victoria && !capPerdido ? `<button data-act="ronda">${largo ? 'Reintentar ronda' : 'Reintentar'}</button>` : ''}
+        ${capPerdido ? '<button data-act="reinicio">Reintentar capítulo</button>' : ''}
         ${largo && !r.victoria ? '<button class="sec" data-act="reinicio">Reiniciar capítulo</button>' : ''}
         ${r.capituloGanado ? '<button class="sec" data-act="repetir">Repetir capítulo</button>' : ''}
         <button class="sec" data-act="registro">Registro</button>
@@ -1232,7 +1388,9 @@
     return null;
   }
   function objetivoTexto(p, final = false) {
-    const e = J.e, id = e.personajes[p], P = PERSONAJES[id];
+    const e = J.e, id = e.personajes[p];
+    if (TT()) { const ide = idVisible(e, p); const PT = PERSONAJES[ide]; return PT.objetivo(e.n, null, null, e); }
+    const P = PERSONAJES[id];
     const v = final ? e.amenaza[p] : amenazaVisible(p);
     let t = P.objetivo(e.n, v, (final || v !== null) ? e.modo[p] : null);
     if (e.rango[p]) t = `Gana entre ${e.rango[p][0]} y ${e.rango[p][1]} bazas.`;
@@ -1243,9 +1401,28 @@
     return t;
   }
 
+  function progresoTT(p) {
+    const e = J.e, id = e.personajes[p], g = e.ganadas[p];
+    const cuenta = f => g.filter(f).length;
+    const lin = [`Bazas: <strong>${e.bazas[p]}</strong>`];
+    const pal = c => c[0];
+    if (['legolas', 'gimli'].includes(id)) { const s = id === 'legolas' ? 'F' : 'M'; lin.push(`${PALOS[s].nombre}: ${cuenta(c => pal(c) === s)}/${e.n === 3 ? 6 : 4}`); }
+    if (['eomer', 'legolasc', 'gimlic'].includes(id)) lin.push(`Orcos: ${cuenta(c => pal(c) === 'O')}`);
+    if (id === 'treebeard') lin.push(`Bosques: ${cuenta(c => pal(c) === 'F')}`);
+    if (id === 'frodo' && e.carga !== null) lin.push(`Anillos: ${cuenta(c => pal(c) === 'R')}/${e.carga}`);
+    if (id === 'sam' && e.carga !== null) lin.push(`Colinas: ${cuenta(c => pal(c) === 'H')}/${e.carga}`);
+    if (['quickbeam', 'beechbone'].includes(id)) lin.push(`Bosques: ${cuenta(c => pal(c) === 'F')}`);
+    if (['gollumW', 'smeagolM'].includes(id)) lin.push(`Cartas de valor 2: ${cuenta(c => !'OATX'.includes(pal(c)) && valor(c) === 2)}`);
+    if (e.metidas[p].length) lin.push(`Metidas: ${e.metidas[p].length}`);
+    const est = M.estadoObjetivo(e, p, !(p === YO || J.prueba));
+    if (est === 'hecho') lin.push('<span class="estado hecho">★ Cumplido</span>');
+    if (est === 'fallo') lin.push('<span class="estado fallo">✘ Fallado</span>');
+    return lin.join('<br>');
+  }
   function progreso(p) {
     const e = J.e, id = e.personajes[p];
     if (!id) return '';
+    if (TT()) return progresoTT(p);
     const g = e.ganadas[p];
     const cuenta = f => g.filter(f).length;
     const v = amenazaVisible(p);
@@ -1275,8 +1452,9 @@
     return lin.join('<br>');
   }
 
-  const ORDEN = 'HMFSVR';
-  const ordenar = mano => mano.slice().sort((a, b) => ORDEN.indexOf(a[0]) - ORDEN.indexOf(b[0]) || valor(a) - valor(b));
+  const ordenar = mano => { const O = TT() ? 'HMFSRAOXT' : 'HMFSVR'; return mano.slice().sort((a, b) => O.indexOf(a[0]) - O.indexOf(b[0]) || valor(a) - valor(b)); };
+  // Mi mano: en Dos Torres incluye la carta que Gandalf tiene boca arriba delante.
+  const manoDe = (e, p) => (TT() ? e.manos[p].concat(e.frente[p]) : e.manos[p]);
 
   /* Posiciones de las bazas jugadas y de los paneles de los otros jugadores. */
   function disposicion(n) {
@@ -1311,8 +1489,23 @@
   }
 
   // Cartas pequeñas al lado del personaje: Amenaza, Jinete, regalo.
+  // Fichas de Torre y de Carga junto al nombre (Dos Torres).
+  function fichasTT(p) {
+    if (!TT()) return '';
+    const e = J.e, out = [];
+    if (e.ficha.T1 === p) out.push('<span class="ficha-t blanca" title="Ficha de la Torre Blanca">♖</span>');
+    if (e.ficha.T2 === p) out.push('<span class="ficha-t negra" title="Ficha de la Torre Negra">♜</span>');
+    if (e.carga !== null && ['frodo'].includes(e.personajes[p])) out.push(`<span class="ficha-t carga" title="Ficha de Carga">${e.carga}</span>`);
+    if (e.pasos && e.pasos[p]) out.push(`<span class="ficha-t paso">${e.pasos[p] === 'primero' ? '1.er paso' : 'Últ. paso'}</span>`);
+    if (e.personajes[p] && ['quickbeam', 'beechbone'].includes(e.personajes[p]) && e.colina[e.personajes[p]] !== null) out.push(`<span class="ficha-t carga" title="Colina elegida">H${e.colina[e.personajes[p]]}</span>`);
+    return out.length ? `<span class="fichas">${out.join('')}</span>` : '';
+  }
   function insignias(p) {
     const e = J.e, out = [];
+    if (TT()) {
+      if (e.caballo[p]) out.push(carta('h_' + e.caballo[p], 'i:h_' + e.caballo[p], 'amenaza'));
+      return out.join('');
+    }
     const id = e.personajes[p];
     if (e.rango[p]) out.push(carta('g_espada', 'i:g_espada', 'amenaza'));
     else if (id === 'gimli' && e.evento === 'tumba') out.push(carta('e_tumba', 'i:e_tumba', 'amenaza'));
@@ -1328,6 +1521,14 @@
   }
   function extras(p) {
     const e = J.e, out = [];
+    if (TT()) {
+      const ver = p === YO || J.prueba;
+      if (e.metidas[p].length) out.push(`<div class="extra metidas" data-extra="${p}" title="Cartas metidas bajo el personaje">${e.metidas[p].map(c => ver ? carta(c, 'c:' + c) : carta('dorso', null)).join('')}<span>${e.metidas[p].length > 1 ? 'metidas' : 'metida'}</span></div>`);
+      if (e.entish && e.entish.p === p) out.push(`<div class="extra entish" data-extra="${p}" title="Bajo la ficha de la Torre Blanca">${carta(e.entish.c, 'c:' + e.entish.c)}<span>bajo la ficha</span></div>`);
+      if (e.frente[p].length && p !== YO) out.push(`<div class="extra frente" data-extra="${p}">${e.frente[p].map(c => carta(c, 'c:' + c)).join('')}<span>al frente</span></div>`);
+      if (e.reveladas && e.reveladas[p]) out.push(`<div class="extra">${carta(e.reveladas[p], 'c:' + e.reveladas[p])}<span>revelada</span></div>`);
+      return out.length ? `<div class="extras">${out.join('')}</div>` : '';
+    }
     if (e.apartada[p]) out.push(`<div class="extra" data-extra="${p}" title="Última baza">${carta(e.apartada[p], 'c:' + e.apartada[p])}<span>última</span></div>`);
     if (e.adelantada[p]) out.push(`<div class="extra" data-extra="${p}">${carta(e.adelantada[p], 'c:' + e.adelantada[p])}<span>1.ª baza</span></div>`);
     if (e.guardada[p]) out.push(`<div class="extra">${p === YO || J.prueba ? carta(e.guardada[p], 'c:' + e.guardada[p]) : carta('dorso', null)}<span>guardada</span></div>`);
@@ -1338,12 +1539,12 @@
     const e = J.e, id = e.personajes[p];
     const turno = e.fase !== 'fin' && M.actor(e) === p && !J.mostrarBaza;
     const est = id ? M.estadoObjetivo(e, p, !J.prueba) : 'abierto';
-    const cartaP = id ? carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `retrato ${est} ${giroEspejo(p)}`, '',
-      est === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '')
+    const cartaP = id ? carta(imgPersonaje(id, e.n, e, p), `p:${TT() ? idVisible(e, p) : id}:${e.n}${TT() && e.lado[p] ? ':1' : ''}`, `retrato ${est} ${giroEspejo(p)}`, '',
+      est === 'hecho' ? `<img class="estrella" src="${url('estrella')}" alt="">` : '')
       : carta('dorso', null, 'retrato');
     const abierta = e.abierta[p] || J.prueba;
     const mano = abierta ? mini(ordenar(e.manos[p]), true) : '';
-    const titulo = `<b>${J.nombres[p]}${p === e.portador && e.evento !== 'espejo' ? ' <span class="token">💍</span>' : ''}</b>`;
+    const titulo = `<b>${J.nombres[p]}${!TT() && p === e.portador && e.evento !== 'espejo' ? ' <span class="token">💍</span>' : ''}</b>${fichasTT(p)}`;
     const detalle = `<div class="pj">${personaje(p)} <span class="cuenta">· ${J.contando ? J.contando[p] : e.manos[p].length} cartas</span></div>${progreso(p)}`;
     const objetivo = J.resolver && M.actor(e) === YO && ((e.fase === 'dar' && e.tarea.destinos.includes(p)) || (e.fase === 'devolver' && e.tarea.a === p));
     const clase = `panel ${turno ? 'turno' : ''} ${objetivo ? 'objetivo' : ''} ${J.prueba || e.abierta[p] ? 'prueba' : ''}`;
@@ -1359,17 +1560,26 @@
   function instrucciones(e) {
     const t = e.tarea;
     let mensaje = '', botones = '';
-    const dest = xs => listaY(xs.map(a => a === -1 ? 'la carta perdida' : quien(a)));
+    const dest = xs => listaY(xs.map(a => a === -1 ? 'la carta perdida' : (a === -2 ? 'la carta del evento' : quien(a))));
     switch (e.fase) {
       case 'grupo': {
         const cap = CAPITULOS[e.capitulo - 1];
         mensaje = 'Elige el grupo de esta ronda:';
-        botones = M.accionesLegales(e).map(a => `<button data-act="boton:grupo${a.g}">Grupo ${a.g + 1}: ${cap.grupos[a.g].personajes.map(id => PERSONAJES[id].nombre.split(' ')[0]).join(', ')}</button>`).join('');
+        botones = M.accionesLegales(e).map(a => `<button data-act="boton:grupo${a.g}">Grupo ${a.g + 1}: ${grupos(cap, e.n)[a.g].personajes.map(id => PERSONAJES[id].nombre.split(' ')[0]).join(', ')}</button>`).join('');
         break;
       }
       case 'elegir':
-        mensaje = J.sel ? '' : 'Elige tu personaje (★ = obligatorio).';
-        if (J.sel) botones = `<button data-act="confirmar">Elegir a ${PERSONAJES[J.sel].nombre}</button>`;
+        mensaje = J.sel ? '' : (e.eligePor !== null && e.eligePor !== undefined ? `Asigna un personaje a ${nombre(e.turno)} (★ = obligatorio).` : 'Elige tu personaje (★ = obligatorio).');
+        if (J.sel) botones = `<button data-act="confirmar">${e.eligePor !== null && e.eligePor !== undefined ? `Asignar a ${PERSONAJES[J.sel].nombre}` : `Elegir a ${PERSONAJES[J.sel].nombre}`}</button>`;
+        break;
+      case 'meter':
+        mensaje = t.apartar ? `Arrastra a la mesa una carta de tu mano para apartarla boca abajo (faltan ${t.k}).` : `Arrastra a la mesa la carta que metes bajo tu personaje${t.k > 1 ? ` (faltan ${t.k})` : ''}.`;
+        break;
+      case 'reponer': mensaje = 'Gandalf: arrastra a la mesa una carta de tu mano para dejarla boca arriba en lugar de la que jugaste.'; break;
+      case 'revelar': mensaje = 'Arrastra a la mesa la carta de tu mano que revelas (sigue en tu mano).'; break;
+      case 'paso':
+        mensaje = 'Escaleras: ¿tomas un Paso?';
+        botones = t.opciones.map(v => `<button data-act="boton:paso_${v}">${{ primero: 'Primer Paso', ultimo: 'Último Paso', ninguno: 'Ninguno' }[v]}</button>`).join('');
         break;
       case 'dar':
         if (t.cada && !t.devolucion) mensaje = t.destinos.length === 1 && !t.simultaneo ? `Arrastra 1 carta hacia ${dest(t.destinos)}.` : `Arrastra 1 carta hacia cada uno. Faltan: ${dest(t.destinos)}.`;
@@ -1389,8 +1599,8 @@
         botones = `<button data-act="boton:mas">Más de ${e.amenaza[YO]}</button><button data-act="boton:menos">Menos de ${e.amenaza[YO]}</button>`;
         break;
       case 'valor':
-        mensaje = t.espada ? 'La Espada que estaba Rota: elige cuántas bazas ganarás.' : (t.devolver ? 'Elige una de las dos Amenazas robadas:' : 'Elige tu Amenaza (cuántas bazas exactas ganarás):');
-        botones = t.opciones.map(v => `<button data-act="boton:v${v}">${t.espada ? `${v}–${v + 1}` : v}</button>`).join('');
+        mensaje = t.carga ? 'Elige tu ficha de Carga (cuántos Anillos ganarás):' : (t.colina ? 'Elige una de las dos Colinas reveladas:' : (t.espada ? 'La Espada que estaba Rota: elige cuántas bazas ganarás.' : (t.devolver ? 'Elige una de las dos Amenazas robadas:' : 'Elige tu Amenaza (cuántas bazas exactas ganarás):')));
+        botones = t.opciones.map(v => `<button data-act="boton:v${v}">${t.carga ? `Carga ${v}` : (t.colina ? `Colina ${v}` : (t.espada ? `${v}–${v + 1}` : v))}</button>`).join('');
         break;
       case 'apartar': mensaje = 'Arrastra a la mesa la carta que apartas para la última baza.'; break;
       case 'primera': mensaje = 'Arrastra a la mesa la carta que se jugará en la primera baza.'; break;
@@ -1407,6 +1617,13 @@
           mensaje = e.baza.length ? (e.baza[0].c[0] && M.cartasJugables(e, YO).some(c => c[0] === e.baza[0].c[0]) ? `Tu turno: arrastra una carta de ${PALOS[e.baza[0].c[0]].nombre} a la mesa.` : 'Tu turno: no tienes el palo, arrastra cualquier carta a la mesa.')
             : 'Tu turno: arrastra a la mesa la carta con la que inicias.';
           if (e.guardada[YO]) botones = '<button class="sec" data-act="recuperar">Recuperar carta guardada</button>';
+          if (TT()) {
+            const acs = M.accionesLegales(e);
+            if (acs.some(a => a.t === 'recuperar')) botones += '<button class="sec" data-act="recuperar">Recuperar mis cartas metidas</button>';
+            if (acs.some(a => a.t === 'cambiar')) botones += '<button class="sec" data-act="cambiarMetida">Cambiar carta metida</button>';
+            if (acs.some(a => a.luz)) botones += `<button class="${J.usaLuz ? '' : 'sec'}" data-act="luz">Luz de Eärendil: ${J.usaLuz ? 'sí' : 'no'}</button>`;
+            if (e.paloBaza === null && e.baza.length && M.cartasJugables(e, YO).length) mensaje = 'Tu turno: la carta que juegues fija el palo de esta baza.';
+          }
         }
         break;
     }
@@ -1422,12 +1639,16 @@
     if (BOTON_ACCION[v]) return BOTON_ACCION[v];
     if (v.startsWith('grupo')) return { t: 'grupo', g: +v.slice(5) };
     if (v.startsWith('v')) return { t: 'valor', v: +v.slice(1) };
+    if (v.startsWith('paso_')) return { t: 'paso', v: v.slice(5) };
     if (v.startsWith('l')) return { t: 'lider', a: +v.slice(1) };
     return v;
   }
 
+  // Cartas de la mano que sirven en las fases de Dos Torres que se resuelven arrastrando a la mesa.
+  const cartasAccion = e => [...new Set(M.accionesLegales(e).filter(a => a.c).map(a => a.c))];
   function cartasArrastrables(e) {
     switch (e.fase) {
+      case 'meter': case 'reponer': case 'revelar': return cartasAccion(e);
       case 'jugar': return J.pideAnillo ? [] : M.cartasJugables(e, YO);
       case 'dar': case 'devolver': return M.cartasPasables(e, YO);
       case 'apartar': case 'primera': return e.manos[YO].filter(c => c !== 'R1');
@@ -1481,7 +1702,7 @@
       const hechos = e.progreso.completados;
       if (medida !== null) eleccion = `<div class="eleccion ${primeraVez('eleccion') ? 'sube' : ''}">` + libres.map((id, i) => {
         const ok = miTurno && elegibles.includes(id);
-        const marca = (oblig.includes(id) ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') +
+        const marca = (oblig.includes(id) ? `<img class="estrella" src="${url('estrella')}" alt="">` : '') +
           (hechos.includes(id) ? '<span class="completado">✔ completado</span>' : '');
         return carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`, `${ok || !miTurno ? '' : 'no'} ${J.sel === id ? 'sel' : ''}`,
           `style="${medida};animation-delay:${i * 40}ms" ${ok ? `data-act="personaje:${id}"` : ''}`, marca);
@@ -1515,27 +1736,33 @@
     if (e.evento === 'tumulos') {
       if (J.tumulo === undefined) J.tumulo = e.pilas.tumulo.length;
       if (J.tumulo > 0) perdida = nieblaMazo(d);
-    } else if (perdidas.length || e.evento !== 'tumulos') {
+    } else if (TT() ? perdidas.length : (perdidas.length || e.evento !== 'tumulos')) {
       const vacia = !perdidas.length;
       perdida = `<div class="abs perdida ${vacia ? 'tomada' : ''}" style="left:${d.perdida.x}px;top:${d.perdida.y}px" ${e.tarea && e.tarea.destinos && e.tarea.destinos.includes(-1) ? 'data-drop="perdida"' : ''}>
         <div class="pila">${vacia ? carta('dorso', null, 'fantasmal') : perdidas.map((c, i) => carta(c, 'c:' + c, '', `style="left:${i * 40}px"`)).join('')}</div>
         <div class="rotulo">${vacia ? 'Perdida (tomada)' : (perdidas.length > 1 ? 'Cartas perdidas' : 'Carta perdida')}</div></div>`;
     }
-    const anillo = eligiendo ? '' : `<div class="abs anillo" style="left:${d.anillo.x}px;top:${d.anillo.y}px">
-      <img src="${ARTE.url(e.anillosAbiertos ? 'anillo_si' : 'anillo_no')}" alt="" class="${e.anillosAbiertos ? 'roto' : ''}">
+    const anillo = eligiendo || (TT() && cap.mazo !== 2) ? '' : `<div class="abs anillo" style="left:${d.anillo.x}px;top:${d.anillo.y}px">
+      <img src="${url(e.anillosAbiertos ? 'anillo_si' : 'anillo_no')}" alt="" class="${e.anillosAbiertos ? 'roto' : ''}">
       <div class="rotulo">${e.anillosAbiertos ? 'Anillos abiertos' : 'No iniciar con Anillos'}</div></div>`;
     let revelado = '';
-    if (enJuego && (e.revelada || e.balrogs.length)) {
+    if (TT() && e.pool.length && !eligiendo) {
+      const oculta = e.poolOculta;
+      const drop = e.tarea && e.tarea.destinos && e.tarea.destinos.includes(-2) ? 'data-drop="pool"' : '';
+      revelado = `<div class="abs revelado pool" style="left:${d.extra.x}px;top:${d.extra.y}px" ${drop}>
+        <div class="pila">${carta(oculta ? 'dorso' : e.pool[0], oculta ? null : 'c:' + e.pool[0])}</div>
+        <div class="rotulo">Carta del evento</div></div>`;
+    } else if (enJuego && (e.revelada || e.balrogs.length)) {
       const cs = e.revelada ? [e.revelada] : e.balrogs;
       revelado = `<div class="abs revelado" style="left:${d.extra.x}px;top:${d.extra.y}px">
         <div class="pila">${cs.map((c, i) => carta(c, 'c:' + c, primeraVez('rev' + e.numBaza + c) ? 'aparece' : '', `style="left:${i * 22}px;animation-delay:${i * 90}ms"`)).join('')}</div>
-        <div class="rotulo">${e.revelada ? 'Bosque Viejo' : `Balrog: ${cs.reduce((s, c) => s + valor(c), 0)}`}</div></div>`;
+        <div class="rotulo">${e.revelada ? (TT() ? 'Palantír' : 'Bosque Viejo') : `Balrog: ${cs.reduce((s, c) => s + valor(c), 0)}`}</div></div>`;
     }
 
     const barra = enJuego && e.evento === 'puente' ? barraBalrog(d, J) : '';
 
     // Mi mano
-    const mano = ordenar(e.manos[YO]);
+    const mano = ordenar(manoDe(e, YO));
     const miJ = e.jinete[YO];
     const iniciando = miTurno && e.fase === 'jugar' && !e.baza.length;
     const prohibida = c => iniciando && ((miJ === 'brujo' && c[0] === 'R') || (miJ === 'terror' && c[0] === 'H'));
@@ -1553,11 +1780,12 @@
     const miId = e.personajes[YO];
     const miEst = miId ? M.estadoObjetivo(e, YO) : 'abierto';
     const yo = eligiendo ? '' : `<div class="yo ${miTurno ? 'turno' : ''} ${claseJinete(YO)}" data-panel="${YO}">${decoJinete(YO)}
-      ${miId ? carta(imgPersonaje(miId, e.n), `p:${miId}:${e.n}`, `retrato ${miEst} ${giroEspejo(YO)}`, '', miEst === 'hecho' ? `<img class="estrella" src="${ARTE.url('estrella')}" alt="">` : '') : carta('dorso', null, 'retrato')}
-      <div class="datos"><b class="dorado">Tú${e.portador === YO && e.evento !== 'espejo' ? ' 💍' : ''}</b><br>${miId ? '<span class="pj">' + PERSONAJES[miId].nombre + '</span><br>' + progreso(YO) : 'Sin personaje'}</div>
+      ${miId ? carta(imgPersonaje(miId, e.n, e, YO), `p:${TT() ? idVisible(e, YO) : miId}:${e.n}${TT() && e.lado[YO] ? ':1' : ''}`, `retrato ${miEst} ${giroEspejo(YO)}`, '', miEst === 'hecho' ? `<img class="estrella" src="${url('estrella')}" alt="">` : '') : carta('dorso', null, 'retrato')}
+      <div class="datos"><b class="dorado">Tú${!TT() && e.portador === YO && e.evento !== 'espejo' ? ' 💍' : ''}</b>${fichasTT(YO)}<br>${miId ? '<span class="pj">' + PERSONAJES[miId].nombre + '</span><br>' + progreso(YO) : 'Sin personaje'}</div>
       <div class="ins">${insignias(YO)}</div>${extras(YO)}</div>`;
 
-    const evCarta = e.evento && EVENTOS[e.evento] ? carta('e_' + e.evento, 'i:e_' + e.evento, 'mini-ev') : '';
+    const evPrincipal = TT() ? (e.eventos || []).find(x => EVENTOS[x] && tiene('e_' + x)) : e.evento;
+    const evCarta = evPrincipal && EVENTOS[evPrincipal] ? carta('e_' + evPrincipal, 'i:e_' + evPrincipal, 'mini-ev') : '';
     const ronda = (e.progreso.rondas || 0) + 1;
     const fasesJuego = e.fase === 'jugar' || e.fase === 'fin' || e.fase === 'lider';
     vista.innerHTML = `
@@ -1582,6 +1810,8 @@
         responder({ t: 'jugar', c: 'R1', ganar: g === '1' });
       },
       recuperar: () => responder({ t: 'recuperar' }),
+      luz: () => { J.usaLuz = !J.usaLuz; pintar(); },
+      cambiarMetida: () => cambiarMetida(),
       opciones: () => opciones()
     };
     if (J.pideAnillo) J.ocultas = ['R1'];
@@ -1589,6 +1819,25 @@
     else manejadoresMesa = acciones;
   }
   let manejadoresMesa = null;
+
+  // Caballos de Rohan: cambiar una carta metida por otra de la mano.
+  function cambiarMetida() {
+    const e = J.e;
+    let k = null, a = null;
+    const dibujar = () => {
+      abrirModal(`<div class="caja ancha"><h2>Cambiar carta metida</h2>
+        <div>Elige la carta metida y la carta de tu mano que la reemplaza.</div>
+        <div class="fila">${e.metidas[YO].map(c => carta(c, 'c:' + c, k === c ? 'sel' : '', `data-act="mk:${c}"`)).join('')}</div>
+        <div class="fila">${[...new Set(e.manos[YO])].map(c => carta(c, 'c:' + c, a === c ? 'sel' : '', `data-act="ma:${c}"`)).join('')}</div>
+        <div class="fila"><button data-act="ok" ${k && a ? '' : 'disabled'}>Cambiar</button><button class="sec" data-act="x">Cancelar</button></div></div>`);
+    };
+    manejadores = {
+      mk: c => { k = c; dibujar(); }, ma: c => { a = c; dibujar(); },
+      x: () => { cerrarModal(); manejadores = manejadoresMesa || manejadores; pintar(); },
+      ok: () => { cerrarModal(); responder({ t: 'cambiar', a, k }); }
+    };
+    dibujar();
+  }
 
   /* ---------- efectos de victoria y derrota ---------- */
   let efectoActivo = null;
@@ -1651,11 +1900,11 @@
     escena.classList.add('derrota-on');
     const llamas = Array.from({ length: vertical ? 14 : 22 }, (_, i) =>
       `<i style="left:${(i + 0.5) * (100 / (vertical ? 14 : 22))}%;animation-delay:${(i * 137) % 900}ms;animation-duration:${900 + (i * 211) % 700}ms;height:${90 + (i * 53) % 110}px"></i>`).join('');
-    if (ARTE.tiene('efecto_ojo') && ARTE.tiene('efecto_fuego')) {
+    if (tiene('efecto_ojo') && tiene('efecto_fuego')) {
       // GIF propios (paquete): espiral de fuego de fondo y el Ojo sobre la torre
       efectos.innerHTML = `<div class="rojo"></div>
-        <img class="fx-fuego" src="${ARTE.url('efecto_fuego')}" alt="">
-        <img class="fx-ojo" src="${ARTE.url('efecto_ojo')}" alt="">`;
+        <img class="fx-fuego" src="${url('efecto_fuego')}" alt="">
+        <img class="fx-ojo" src="${url('efecto_ojo')}" alt="">`;
       return;
     }
     efectos.innerHTML = `<div class="rojo"></div>
@@ -1790,7 +2039,7 @@
     const vuelos = [];
     for (let i = 0; i < v.k; i++) {
       vuelos.push(dormir(i * 140).then(() => {
-        const el = pasajero('volando', '<img src="' + ARTE.url('dorso') + '" alt="">', `left:${m.x}px;top:${m.y}px;width:${m.w}px;height:${m.h}px;z-index:34`);
+        const el = pasajero('volando', '<img src="' + url('dorso') + '" alt="">', `left:${m.x}px;top:${m.y}px;width:${m.w}px;height:${m.h}px;z-index:34`);
         const dx = hasta.x + hasta.w / 2 - (m.x + m.w / 2), dy = hasta.y + hasta.h / 2 - (m.y + m.h / 2), s = hasta.w / m.w;
         sonido();
         return el.animate([
@@ -1812,7 +2061,7 @@
     const n = P.aire.length, w = 52, h = 73;
     const cx = m.x + m.w / 2, cy = m.y + m.h / 2, fx = de.x + de.w / 2, fy = de.y + de.h / 2;
     const x = fx + (cx - fx) * 0.7 + ((n % 4) - 1.5) * 22, y = fy + (cy - fy) * 0.7 + (Math.floor(n / 4) % 3) * 14 - 14;
-    const el = pasajero('volando aire', `<img src="${ARTE.url(v.a === YO ? v.c : 'dorso')}" alt="">`, `left:${x - w / 2}px;top:${y - h / 2}px;width:${w}px;height:${h}px`);
+    const el = pasajero('volando aire', `<img src="${url(v.a === YO ? v.c : 'dorso')}" alt="">`, `left:${x - w / 2}px;top:${y - h / 2}px;width:${w}px;height:${h}px`);
     P.aire.push({ el, x, y, w, a: v.a });
     sonido();
     try {
@@ -1896,16 +2145,16 @@
   /* Ruptura de la Comunidad: selección de grupo con la grieta en medio y transición al elegir. */
   function seleccionGrupo(e) {
     const cap = CAPITULOS[e.capitulo - 1];
-    const mitades = cap.grupos.map((gr, i) => {
+    const mitades = (grupos(cap, e.n) || cap.grupos).map((gr, i) => {
       const hecho = e.progreso.grupos.includes(i);
       return `<div class="mitad m${i} ${hecho ? 'hecho' : ''}"><h4>Grupo ${i + 1}${hecho ? ' ✔' : ''}</h4><div class="fila-g">${gr.personajes.map(id => carta(imgPersonaje(id, e.n), `p:${id}:${e.n}`)).join('')}</div></div>`;
     });
-    return `<div class="ruptura-sel">${mitades[0]}<div class="grieta-sel"></div>${mitades[1]}</div>`;
+    return `<div class="ruptura-sel ${mitades.length > 2 ? 'g3' : ''}">${mitades.join('<div class="grieta-sel"></div>')}</div>`;
   }
   async function animarRuptura(g) {
     if (!escena.animate) return;
     const v = vertical, cap = CAPITULOS[J.e.capitulo - 1];
-    const nombresG = cap.grupos[g].personajes.map(id => PERSONAJES[id].nombre.split(' ')[0]).join(', ');
+    const nombresG = (grupos(cap, J.e.n) || cap.grupos)[g].personajes.map(id => PERSONAJES[id].nombre.split(' ')[0]).join(', ');
     const raiz = pasajero('rup', `<div class="mitad ${v ? 'arriba' : 'izq'}"></div><div class="mitad ${v ? 'abajo' : 'der'}"></div>
       <div class="rotulo-g">Grupo ${g + 1}<div style="font-size:20px;margin-top:6px">${nombresG}</div></div>`);
     sonido();
@@ -2074,13 +2323,14 @@
     const e = J.e, cap = CAPITULOS[e.capitulo - 1];
     const { pool } = M.config(e);
     const evs = [];
-    if (e.evento && EVENTOS[e.evento]) evs.push(EVENTOS[e.evento]);
+    if (TT()) (e.eventos || []).forEach(x => EVENTOS[x] && evs.push(EVENTOS[x]));
+    else if (e.evento && EVENTOS[e.evento]) evs.push(EVENTOS[e.evento]);
     const pjs = pool.map(id => {
       const P = PERSONAJES[id];
       const extra = [];
-      if (cap.jinetes[id]) extra.push(`<i>${JINETES[cap.jinetes[id]].nombre}:</i> ${JINETES[cap.jinetes[id]].regla}`);
-      if (cap.regalos[id]) extra.push(`<i>${REGALOS[cap.regalos[id]].nombre}:</i> ${REGALOS[cap.regalos[id]].regla}`);
-      return `<li><b>${P.nombre}</b>${M.config(e).oblig.includes(id) ? ' ★' : ''}: ${P.objetivo(e.n)} <span class="tenue">Preparación: ${P.preparacion}</span>${extra.length ? '<br>' + extra.join('<br>') : ''}</li>`;
+      if (cap.jinetes && cap.jinetes[id]) extra.push(`<i>${JINETES[cap.jinetes[id]].nombre}:</i> ${JINETES[cap.jinetes[id]].regla}`);
+      if (cap.regalos && cap.regalos[id]) extra.push(`<i>${REGALOS[cap.regalos[id]].nombre}:</i> ${REGALOS[cap.regalos[id]].regla}`);
+      return `<li><b>${P.nombre}</b>${M.config(e).oblig.includes(id) ? ' ★' : ''}: ${TT() ? P.objetivo(e.n, null, null, e) : P.objetivo(e.n)} <span class="tenue">Preparación: ${P.preparacion}</span>${extra.length ? '<br>' + extra.join('<br>') : ''}</li>`;
     }).join('');
     ventana(`<div class="caja"><h2>Capítulo ${cap.n}: ${cap.titulo}</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px">
       <p><b>Duración:</b> ${duracion(cap)}. <b>Amenaza:</b> ${textoAmenaza(cap)}.</p>
@@ -2319,6 +2569,7 @@
     if (m.t === 'paso' && J && J.activa) { RED_J.cola.push(m); procesarCola(); }
   }
   function rondaInvitado(m) {
+    enlazar(m.e.juego === 'torres' ? 'torres' : 'comunidad');
     cerrarModal(); ocultarZoom(); detenerVoz(); limpiarEfectos();
     if (J) J.activa = false;
     YO = m.asiento;
@@ -2334,7 +2585,7 @@
     anotar(`— Capítulo ${m.e.capitulo}: ${cap.titulo} —`);
     const P = J;
     const jugar = async () => {
-      redibujar = pintar; poner('comunidad');
+      redibujar = pintar; poner(listaJuego());
       if (m.nueva) await repartir(P); else pintar();
       if (P.e.eventosIniciales && P.e.eventosIniciales.length && m.relato) await presentar(P, P.e.eventosIniciales, null);
       P.listo = true;
@@ -2360,9 +2611,9 @@
     if (!P.activa || J !== P) return;
     if (P.e.fase === 'fin') { final(P); return; }
     if (M.actor(P.e) === YO && !P.resolver) {
-      P.sel = null; P.botones = []; P.mensaje = ''; P.pideAnillo = false;
+      P.sel = null; P.botones = []; P.mensaje = ''; P.pideAnillo = false; P.usaLuz = false;
       const accion = await pedir(P);
-      P.sel = null; P.botones = []; P.nuevas = []; P.pideAnillo = false;
+      P.sel = null; P.botones = []; P.nuevas = []; P.pideAnillo = false; P.usaLuz = false;
       if (J !== P || !P.activa) return;
       P.mensaje = 'Enviando…'; pintar();
       enviar(RED_J.link, { t: 'accion', accion });
