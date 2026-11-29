@@ -711,7 +711,7 @@
     const nom = id => PERSONAJES[id] ? PERSONAJES[id].nombre.replace(/ son of .*| Gamgee| Brandybuck| Took| Greenleaf/, '') : id;
     const ev = e.evento && EVENTOS[e.evento] ? EVENTOS[e.evento] : null;
     const bloques = [];
-    if (cap.amenaza) bloques.push(`<h3>${textoAmenaza(cap)}</h3><p>Cada personaje toma una carta de ${cap.amenaza === 4 ? 'Jinete Negro' : 'Amenaza'} y elige ganar MÁS o MENOS bazas que ese número.</p>`);
+    if (cap.amenaza) bloques.push(`<h3>${textoAmenaza(cap)}</h3><p>Los personajes con Amenaza toman una carta de ${cap.amenaza === 4 ? 'Jinete Negro (1–4)' : 'Amenaza (1–7)'} y su objetivo depende de ese número (por ejemplo, ganar exactamente esa cantidad de bazas, o la carta de ese valor).${cap.personajes.includes('strider') ? ' Solo Strider elige ganar MÁS o MENOS bazas que su número.' : ''}</p>`);
     const jin = Object.entries(cap.jinetes || {});
     if (jin.length) bloques.push(`<h3>Jinetes Negros</h3><ul>${jin.map(([id, j]) => `<li><b>${nom(id)} · ${JINETES[j].nombre}:</b> ${JINETES[j].regla}</li>`).join('')}</ul>`);
     const reg = Object.entries(cap.regalos || {});
