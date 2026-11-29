@@ -9,7 +9,7 @@
   const porJuego = { comunidad: {}, torres: {} }; // blobs de cada paquete
   const cache = {};
 
-  const ext = k => { k = k.replace(/^tt_/, ''); return k.startsWith('efecto_') ? 'gif' : (k === 'estrella' || k === 'portada' || k.startsWith('anillo')) ? 'png' : 'jpg'; };
+  const ext = k => { k = k.replace(/^tt_/, ''); return k.startsWith('efecto_') ? 'gif' : (k === 'estrella' || k === 'portada' || k === 'logo' || k.startsWith('anillo')) ? 'png' : 'jpg'; };
 
   /* ---------- cartas genéricas ---------- */
   const COLOR = { H: '#b8892b', M: '#5f7fa8', F: '#3f7d3a', S: '#8e2f2a', R: '#c9a21e', V: '#2f7f8f', B: '#a3321c' };
@@ -248,7 +248,7 @@
     cantidad: juego => (juego ? Object.keys(porJuego[juego]).length : Object.keys(paquete).length),
     incompleto: juego => (juego === 'torres'
       ? ['tt_portada', 'tt_libro36', 'tt_relato36', 'tt_p_shagrat', 'tt_efecto_ojo', 'tt_efecto_fuego'].some(k => !porJuego.torres[k])
-      : ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 'efecto_ojo'].some(k => !porJuego.comunidad[k])),
+      : ['p_fatty', 'relato4', 'relato18', 'libro18', 'V8', 'e_ruptura', 'portada', 'efecto_ojo', 'inicio_h', 'logo'].some(k => !porJuego.comunidad[k])),
     tiene: k => !!paquete[k] || (carpeta && !k.startsWith('tt_')),
     url(k) {
       if (paquete[k]) return paquete[k];

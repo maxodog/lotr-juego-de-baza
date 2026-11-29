@@ -786,7 +786,7 @@
       if (e.grupo !== null && !pr.grupos.includes(e.grupo)) pr.grupos.push(e.grupo);
     }
     const capituloGanado = victoria && capituloTerminado(e.capitulo, pr);
-    e.resultado = { victoria, cumplidos, anticipado, mithril, derrota: e.derrota, progreso: pr, capituloGanado };
+    e.resultado = { victoria, cumplidos, estados: est, anticipado, mithril, derrota: e.derrota, progreso: pr, capituloGanado };
     e.fase = 'fin';
     e.tarea = null;
     ev.push({ t: 'fin' });

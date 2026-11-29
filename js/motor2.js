@@ -1142,7 +1142,7 @@
       if (!capituloGanado && pr.rondas >= 4) { derrotaCap = derrotaCap || { razon: 'asedio', p: null }; victoria = false; }
     } else capituloGanado = victoria && capituloTerminado(e.capitulo, pr, e.n);
     if (asedio && derrotaCap && !e.derrota) e.derrota = derrotaCap;
-    e.resultado = { victoria, cumplidos, anticipado, mithril: null, derrota: e.derrota || (asedio ? derrotaCap : null), progreso: pr, capituloGanado };
+    e.resultado = { victoria, cumplidos, estados: est, anticipado, mithril: null, derrota: e.derrota || (asedio ? derrotaCap : null), progreso: pr, capituloGanado };
     e.fase = 'fin';
     e.tarea = null;
     ev.push({ t: 'fin' });

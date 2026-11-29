@@ -113,6 +113,7 @@ button.activo { outline: none; }
 .estado { font-weight: bold; }
 .estado.hecho { color: var(--verde); }
 .estado.fallo { color: var(--rojo); }
+.estado.pendiente { color: #b9a77e; font-weight: normal; }
 .mini { display: flex; flex-wrap: wrap; margin-top: 2px; padding-right: 18px; }
 .mini .carta { width: 28px; height: 39px; margin-right: -14px; border-radius: 3px; }
 .mini .carta > img { border-radius: 3px; }
@@ -682,3 +683,26 @@ input { user-select: text; -webkit-user-select: text; font-family: var(--texto);
 .vertical .ruptura-sel.g3 .fila-g .carta { width: 62px; height: 87px; }
 .vertical .ruptura-sel.g3 h4 { font-size: 16px; }
 .vertical .ruptura-sel.g3 .mitad { gap: 4px; }
+.ganadas-j { margin-bottom: 14px; }
+.ganadas-j h3 { margin: 0 0 4px; }
+.mazo-g { flex-wrap: wrap; justify-content: flex-start; gap: 3px; align-items: center; }
+.mazo-g .carta { width: 52px; height: 73px; }
+.vertical .mazo-g .carta { width: 44px; height: 62px; }
+
+/* ---------- Pantalla de inicio ---------- */
+.portada.inicio, .portada.eleccion { background-size: cover; background-position: center; justify-content: center; gap: 26px; }
+.portada.inicio .marca { display: flex; flex-direction: column; align-items: center; gap: 6px; animation: entrar .7s ease both; }
+.portada.inicio .logo { width: min(620px, 70vw); max-height: 170px; object-fit: contain; filter: drop-shadow(0 6px 18px rgba(0,0,0,.9)); }
+.portada.inicio .subt { font-family: var(--titulos); font-size: 26px; letter-spacing: 7px; text-transform: uppercase; color: var(--oro); text-shadow: 0 3px 10px #000; }
+.botones-inicio { z-index: 1; gap: 16px; animation: entrar .7s .25s ease both; }
+.botones-inicio .grande { padding: 10px 44px; }
+.portada.eleccion .titulo-eleccion { font-family: var(--titulos); font-weight: 400; font-size: 42px; color: var(--oro); text-shadow: 0 3px 12px #000; margin: 0; }
+.vertical .portada.inicio .logo { width: 86vw; max-height: 150px; }
+.vertical .portada.inicio .subt { font-size: 21px; letter-spacing: 5px; }
+.vertical .botones-inicio { flex-direction: column; width: 78%; }
+.vertical .botones-inicio .grande { width: 100%; }
+.vertical .portada.eleccion .titulo-eleccion { font-size: 34px; }
+.portada.inicio .marca { padding: 34px 90px; background: radial-gradient(ellipse at 50% 50%, rgba(5,3,2,.82), rgba(5,3,2,0) 72%); }
+.portada.eleccion .titulo-eleccion { padding: 14px 60px; background: radial-gradient(ellipse at 50% 50%, rgba(5,3,2,.85), rgba(5,3,2,0) 74%); }
+.vertical .portada.inicio .marca { padding: 24px 30px; }
+.portada.eleccion .juegos { align-items: center; }

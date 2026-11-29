@@ -196,9 +196,37 @@
       try { const b = ctx.createBuffer(1, 1, 22050), f = ctx.createBufferSource(); f.buffer = b; f.connect(ctx.destination); f.start(0); } catch { /* */ }
     }
     cargarSfx();
+    revisarAudio();
     if (ajustes.musica && !listaActual && deseada && deseada !== 'victoria' && deseada !== 'derrota' && !audio) poner(deseada);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctxAudio && ctxAudio.state !== 'running') ctxAudio.resume().catch(() => {}); });
+  // iPhone: al bloquear la pantalla el audio queda interrumpido y no vuelve solo, aunque diga «running».
+  // Si el reloj del contexto no avanza, se rehace todo desde cero.
+  let rehaciendo = false;
+  async function rehacerAudio() {
+    if (rehaciendo) return;
+    rehaciendo = true;
+    const lista = deseada;
+    try { if (ctxAudio) await ctxAudio.close(); } catch { /* */ }
+    ctxAudio = null; actual = null; listaActual = null; estadoMusica = '';
+    ++fichaMusica;
+    bufs.clear();
+    for (const k in sfx) delete sfx[k];
+    cargarSfx();
+    if (ajustes.musica && lista) poner(lista);
+    rehaciendo = false;
+  }
+  async function revisarAudio() {
+    const ctx = ctxAudio;
+    if (!ctx || rehaciendo) return;
+    if (ctx.state !== 'running') { try { await ctx.resume(); } catch { /* */ } }
+    if (ctx.state !== 'running') { rehacerAudio(); return; }
+    const t0 = ctx.currentTime;
+    await new Promise(r => setTimeout(r, 400));
+    if (ctxAudio === ctx && ctx.currentTime === t0) rehacerAudio();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarAudio(); });
+  window.addEventListener('pageshow', () => revisarAudio());
+  window.addEventListener('focus', () => revisarAudio());
   ['pointerup', 'touchend', 'click'].forEach(t => document.addEventListener(t, alTocar, true));
 
   /* ---------- escala: lienzo horizontal 1280x620 o vertical 620x(según el teléfono) ---------- */
@@ -535,6 +563,7 @@
     const bots = n - humanos;
     return `${humanos} personas ${bots ? `+ ${bots} bot${bots > 1 ? 's' : ''}` : '(sin bots)'}`;
   }
+  // Pantalla de inicio: elegir entre bots y juego en línea.
   function portada() {
     if (JUEGO !== JUEGO_AJ) enlazar(JUEGO_AJ);
     if (J) J.activa = false;
@@ -542,21 +571,47 @@
     detenerVoz(); cerrarModal(); ocultarZoom(); limpiarEfectos();
     redibujar = () => { if (modal.classList.contains('oculto')) portada(); };
     if (RED_J.rol) cerrarSala();
-    manejadores = { jugar: j => { if (j) cambiarJuego(j); menu(); }, enLinea: () => { sala(); }, _enLinea: () => sala(), musica: () => { alternarMusica(); portada(); } };
+    manejadores = { bots: () => elegirJuego('bots'), enLinea: () => sala(), _enLinea: () => sala(), musica: () => { alternarMusica(); portada(); } };
     poner('menu');
     vista.innerHTML = `
-      <div class="portada">
+      <div class="portada inicio" style="${fondoInicio()}">
         <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
-        <div class="anillo-portada"><img src="${url('anillo_si')}" alt=""></div>
-        <h1>El Señor de los Anillos<small>Juego de bazas</small></h1>
+        <div class="marca">
+          ${ARTE.tiene('logo') ? `<img class="logo" src="${ARTE.url('logo')}" alt="El Señor de los Anillos">` : '<h1>El Señor de los Anillos</h1>'}
+          <div class="subt">Juego de bazas</div>
+        </div>
+        <div class="fila botones-inicio">
+          <button class="grande" data-act="bots">Jugar con bots</button>
+          <button class="grande sec" data-act="enLinea">Jugar en línea</button>
+        </div>
+        <div class="pie">Beta · juego cooperativo</div>
+      </div>`;
+  }
+
+  const fondoInicio = () => {
+    const u = ARTE.url(vertical ? 'inicio_v' : 'inicio_h');
+    return u ? `background-image:linear-gradient(180deg,rgba(8,5,3,.72),rgba(8,5,3,.28) 32%,rgba(8,5,3,.82) 78%,rgba(8,5,3,.96)),url('${u}')` : '';
+  };
+
+  // Elegir expansión tocando su carátula. destino: 'bots' o 'sala'.
+  function elegirJuego(destino) {
+    cerrarModal();
+    redibujar = () => { if (modal.classList.contains('oculto')) elegirJuego(destino); };
+    manejadores = {
+      elegir: id => { cambiarJuego(id); if (destino === 'sala') crearSala(); else menu(); },
+      volver: () => { if (destino === 'sala') { cerrarSala(); sala(); } else portada(); },
+      musica: () => { alternarMusica(); elegirJuego(destino); }
+    };
+    vista.innerHTML = `
+      <div class="portada eleccion" style="${fondoInicio()}">
+        <button class="sec boton-musica" data-act="musica" aria-label="Música">${ajustes.musica ? '♪' : '♪̸'}</button>
+        <h1 class="titulo-eleccion">${destino === 'sala' ? 'Expansión de la sala' : 'Elige la expansión'}</h1>
         <div class="juegos">${JUEGOS.map((g, i) => `
-          <div class="juego-caja ${g.id === JUEGO ? 'sel' : ''}" data-act="jugar:${g.id}" style="animation-delay:${200 + i * 120}ms">
+          <div class="juego-caja" data-act="elegir:${g.id}" style="animation-delay:${120 + i * 120}ms">
             <div class="tapa"><img src="${ARTE.url(g.img)}" alt=""></div>
             <span>${g.detalle}</span>
           </div>`).join('')}</div>
-        <div class="fila botones-portada"><button class="grande jugar" data-act="jugar:${JUEGO}">Jugar ${NOMBRE_JUEGO[JUEGO]}</button>
-        <button class="grande sec en-linea" data-act="enLinea">Jugar en línea</button></div>
-        <div class="pie">Beta · juego cooperativo: solo con bots o con amigos en línea</div>
+        <div class="fila"><button class="sec" data-act="volver">Volver</button></div>
       </div>`;
   }
 
@@ -629,7 +684,7 @@
       ${(() => {
         const j = TT() ? 'torres' : 'comunidad';
         if (!ARTE.conPaquete(j) || !ARTE.incompleto(j)) return '';
-        const arch = TT() ? 'mis-cartas-torres.json' : 'mis-cartas.json', tope = TT() ? 199 : 166;
+        const arch = TT() ? 'mis-cartas-torres.json' : 'mis-cartas.json', tope = TT() ? 199 : 169;
         return `<div class="paquete-viejo" data-act="cargar">Tus cartas cargadas son de una versión anterior (${ARTE.cantidad(j)} de ${tope}). <u>Toca aquí para cargar el ${arch} nuevo.</u></div>`;
       })()}
       <div class="capitulos-num ${CAPITULOS.length > 18 ? 'largo' : ''}">${CAPITULOS.map((k, i) => `<button class="num ${i + 1 === ci ? 'sel' : ''} ${ajustes.superados.includes(i + 1) ? 'ok' : ''} ${ajustes.progreso[i + 1] ? 'curso' : ''}" data-act="cap:${i + 1}">${k.n}</button>`).join('')}</div>
@@ -1341,8 +1396,12 @@
     if (r.victoria) { confeti(r.capituloGanado ? 260 : 150); poner('victoria'); } else { derrotaVisual(); poner('derrota'); }
     const filas = e.personajes.map((id, p) => {
       const ok = r.cumplidos[p];
+      let st = null;
+      try { st = M.estadoObjetivo(e, p); } catch { st = (r.estados || [])[p]; }
       const marca = r.mithril === p ? '<span class="estado hecho">✔ Cota de Mithril</span>'
-        : (ok ? '<span class="estado hecho">✔ Cumplido</span>' : '<span class="estado fallo">✘ No cumplido</span>');
+        : ok ? '<span class="estado hecho">✔ Cumplido</span>'
+        : st === 'abierto' ? '<span class="estado pendiente">◦ Quedó pendiente</span>'
+        : '<span class="estado fallo">✘ Falló su misión</span>';
       return `<tr><td>${nombre(p)}</td><td><b>${PERSONAJES[TT() ? (idVisible(e, p) || id) : id].nombre}</b></td><td class="obj">${objetivoTexto(p, true)}</td><td class="marca">${marca}</td></tr>`;
     }).join('');
     const largo = (cap.larga || cap.grupos) && !capPerdido;
@@ -1364,13 +1423,14 @@
       ${r.mithril !== null ? `<div class="nota">Se usó la Cota de Mithril para ${PERSONAJES[e.personajes[r.mithril]].nombre}.</div>` : ''}
       <table class="resultado">${filas}</table>${estadoCap}
       ${invitado ? '<div class="nota">El anfitrión decide cómo seguir.</div>' : ''}
-      <div class="fila">${invitado ? '<button class="sec" data-act="registro">Registro</button><button class="sec" data-act="salirSala">Salir de la sala</button>' : `
+      <div class="fila">${invitado ? '<button class="sec" data-act="ganadas">Cartas ganadas</button><button class="sec" data-act="registro">Registro</button><button class="sec" data-act="salirSala">Salir de la sala</button>' : `
         ${siguiente ? '<button data-act="siguiente">Siguiente capítulo</button>' : ''}
         ${largo && r.victoria && !r.capituloGanado ? '<button data-act="ronda">Siguiente ronda</button>' : ''}
         ${!r.victoria && !capPerdido ? `<button data-act="ronda">${largo ? 'Reintentar ronda' : 'Reintentar'}</button>` : ''}
         ${capPerdido ? '<button data-act="reinicio">Reintentar capítulo</button>' : ''}
         ${largo && !r.victoria ? '<button class="sec" data-act="reinicio">Reiniciar capítulo</button>' : ''}
         ${r.capituloGanado ? '<button class="sec" data-act="repetir">Repetir capítulo</button>' : ''}
+        <button class="sec" data-act="ganadas">Cartas ganadas</button>
         <button class="sec" data-act="registro">Registro</button>
         <button class="sec" data-act="menu">Menú</button>`}
       </div></div>`);
@@ -1381,6 +1441,7 @@
       reinicio: () => { delete ajustes.progreso[e.capitulo]; guardarAjustes(); omitirRelato = e.capitulo; comenzarCapitulo(false); },
       repetir: () => { omitirRelato = e.capitulo; comenzarCapitulo(false); },
       registro: () => registro(() => final(P)),
+      ganadas: () => cartasGanadas(() => final(P)),
       menu
     };
   }
@@ -2309,7 +2370,7 @@
   function alternarMusica() {
     ajustes.musica = !ajustes.musica;
     guardarAjustes();
-    if (ajustes.musica) { const l = deseada; listaActual = null; poner(l); } else apagarMusica();
+    if (ajustes.musica) { const l = deseada; listaActual = null; poner(l); revisarAudio(); } else apagarMusica();
   }
 
   function confirmarSalida() {
@@ -2318,11 +2379,53 @@
     m.salir = menu;
   }
 
+  // Cartas que se llevó cada jugador al terminar la ronda.
+  function cartasGanadas(alCerrar) {
+    const e = J.e;
+    const orden = c => (['H', 'M', 'F', 'S', 'R', 'T', 'O', 'A', 'X'].indexOf(c[0]) + 1) * 100 + (M.valor(c) || 0);
+    const bloques = e.personajes.map((id, p) => {
+      const cs = (e.ganadas[p] || []).slice().sort((a, b) => orden(a) - orden(b));
+      const pj = PERSONAJES[(TT() ? idVisible(e, p) : null) || id];
+      const met = (e.metidas && e.metidas[p]) || [];
+      return `<div class="ganadas-j"><h3>${nombre(p)} · ${pj ? pj.nombre : ''} <span class="tenue">${cs.length} carta${cs.length === 1 ? '' : 's'} · ${e.bazas[p]} baza${e.bazas[p] === 1 ? '' : 's'}</span></h3>
+        <div class="fila mazo-g">${cs.length ? cs.map(c => carta(c, 'c:' + c)).join('') : '<span class="tenue">No ganó ninguna baza.</span>'}</div>
+        ${met.length ? `<div class="fila mazo-g"><span class="tenue">Apartadas:</span>${met.map(c => carta(c, 'c:' + c)).join('')}</div>` : ''}</div>`;
+    }).join('');
+    ventana(`<div class="caja ancha"><h2>Cartas ganadas</h2><div class="scroll" style="height:${vertical ? alto - 240 : 400}px">${bloques}</div>
+      <div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`, alCerrar);
+  }
+
   function registro(alCerrar) {
     const filas = J.registro.map(r => `<li>${r.texto}${J.prueba && r.secreto ? `<span class="secreto">${r.secreto}</span>` : ''}</li>`).reverse().join('');
     ventana(`<div class="caja"><h2>Registro</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px"><ul>${filas}</ul></div>
       <div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`, alCerrar);
   }
+
+  // Mecánicas de preparación: se explican una vez por capítulo, no en cada personaje.
+  const MECANICAS = {
+    meter: ['Apartar una carta (tuck)', 'Eliges una carta de tu mano y la pones boca abajo bajo tu personaje. Deja de contar como parte de tu mano: no te pueden obligar a jugarla para seguir el palo y no se puede usar en un intercambio. Puedes mirarla cuando quieras, pero no cambiarla por otra. La devuelves a tu mano cuando quieras, y vuelve sola si te quedas sin cartas.'],
+    guardar: ['Guardar una carta', 'Dejas 1 carta boca abajo fuera de tu mano. Puedes recuperarla cuando quieras, y vuelve sola si te quedas sin cartas.'],
+    canje: ['Intercambio', 'Los dos personajes eligen 1 carta de su mano y se las pasan a la vez. No se pueden intercambiar las cartas apartadas.'],
+    canjeCansancio: ['Intercambio de Cansancio', 'En el intercambio, si tienes una carta de Cansancio es la que estás obligado a entregar.'],
+    negra: ['Intercambio con la Torre Negra', 'Si no tienes la Torre Negra, intercambias con quien la tenga y esa persona está obligada a dártela.'],
+    multi: ['Intercambio con todos', 'Entregas 1 carta a cada uno de los demás y recibes 1 de cada uno, todo a la vez.'],
+    derecha: ['Pasar a la derecha', 'Todos eligen 1 carta y la pasan a la vez al jugador de su derecha.'],
+    repartir: ['Repartir cartas', 'Das 1 carta a cada uno de los demás sin recibir ninguna, así que juegas menos bazas que ellos.'],
+    perdida: ['Carta perdida', 'Al preparar la ronda una carta queda boca arriba fuera del juego. Algunos personajes la agregan a su mano.'],
+    frente: ['Carta al frente', 'La carta perdida queda boca arriba delante de ti y cuenta como si estuviera en tu mano: todos la ven y la juegas como cualquier otra.'],
+    entish: ['Bebida de los ents', 'La carta perdida queda boca arriba bajo la ficha de la Torre Blanca.'],
+    carga: ['Ficha de Carga', 'Frodo elige una ficha con un número del 2 al 5. Varios objetivos del capítulo se miden contra ese número.'],
+    colina: ['Colina revelada', 'Se revela 1 carta de Colinas al azar y su valor fija el número que pide el objetivo.'],
+    lider: ['Inicia la primera baza', 'Ese personaje juega la primera carta de la ronda.'],
+    primera: ['Juega ya en la primera baza', 'Esa carta queda jugada de antemano en la primera baza.'],
+    apartar: ['Apartar para la última baza', 'Reservas 1 carta que se jugará obligatoriamente en la última baza.'],
+    abrir: ['Mano abierta', 'Juegas toda la ronda con tus cartas boca arriba, a la vista de todos.'],
+    amenaza: ['Carta de Amenaza', 'Robas 1 carta de Amenaza, que agrega una condición extra a la ronda.'],
+    dos: ['Dos Amenazas', 'Robas 2 cartas de Amenaza y eliges cuál se aplica.'],
+    valor: ['Amenaza elegida', 'Eliges tú la carta de Amenaza que se aplica.'],
+    modo: ['Más o menos', 'Al robar la Amenaza eliges si el objetivo se cumple por encima o por debajo del número.'],
+    shelob: ['Ella-Laraña', 'Tomas las cuatro cartas de valor 8 y apartas 4 cartas boca abajo.']
+  };
 
   function reglasCapitulo() {
     const e = J.e, cap = CAPITULOS[e.capitulo - 1];
@@ -2335,13 +2438,19 @@
       const extra = [];
       if (cap.jinetes && cap.jinetes[id]) extra.push(`<i>${JINETES[cap.jinetes[id]].nombre}:</i> ${JINETES[cap.jinetes[id]].regla}`);
       if (cap.regalos && cap.regalos[id]) extra.push(`<i>${REGALOS[cap.regalos[id]].nombre}:</i> ${REGALOS[cap.regalos[id]].regla}`);
-      return `<li><b>${P.nombre}</b>${M.config(e).oblig.includes(id) ? ' ★' : ''}: ${TT() ? P.objetivo(e.n, null, null, e) : P.objetivo(e.n)} <span class="tenue">Preparación: ${P.preparacion}</span>${extra.length ? '<br>' + extra.join('<br>') : ''}</li>`;
+      return `<li><b>${P.nombre}</b>${M.config(e).oblig.includes(id) ? ' ★' : ''}: ${TT() ? P.objetivo(e.n, null, null, e) : P.objetivo(e.n)}${extra.length ? '<br>' + extra.join('<br>') : ''}</li>`;
     }).join('');
+    const mecs = [], vistos = new Set();
+    for (const id of pool) for (const x of (PERSONAJES[id].pasos || [])) {
+      const k = Array.isArray(x) ? x[0] : x;
+      if (MECANICAS[k] && !vistos.has(k)) { vistos.add(k); mecs.push(MECANICAS[k]); }
+    }
     ventana(`<div class="caja"><h2>Capítulo ${cap.n}: ${cap.titulo}</h2><div class="scroll" style="height:${vertical ? alto - 260 : 400}px">
       <p><b>Duración:</b> ${duracion(cap)}. <b>Amenaza:</b> ${textoAmenaza(cap)}.</p>
       ${evs.map(x => `<h3>${x.nombre}</h3><p>${x.regla}</p>`).join('')}
       ${cap.larga ? '<p>Capítulo largo: los personajes que cumplan quedan completados. Se juegan rondas hasta completarlos a todos; si alguien falla, se repite la ronda conservando lo completado.</p>' : ''}
-      <h3>Personajes</h3><ul>${pjs}</ul></div>
+      ${mecs.length ? `<h3>Acciones de preparación</h3><ul>${mecs.map(m => `<li><b>${m[0]}:</b> ${m[1]}</li>`).join('')}</ul>` : ''}
+      <h3>Personajes</h3><p class="tenue">Cada uno con su misión. La acción de preparación va en su carta.</p><ul>${pjs}</ul></div>
       <div class="fila"><button data-act="cerrar">Cerrar</button></div></div>`);
   }
 
@@ -2407,8 +2516,8 @@
     const codigoHash = (location.hash.slice(1) || '').toUpperCase();
     abrirModal(`<div class="caja sala-caja"><h2>Jugar en línea</h2>
       <label class="campo">Tu nombre<input id="nombreSala" maxlength="14" value="${esc(ajustes.nombre || '')}" placeholder="Tu nombre"></label>
-      <button data-act="crear">Crear sala</button>
-      <div class="o">o únete con un código</div>
+      <button data-act="crear">Crear una sala nueva</button>
+      <div class="o">o únete a una sala</div>
       <div class="fila"><input id="codigoSala" maxlength="5" value="${/^[A-Z0-9]{5}$/.test(codigoHash) ? codigoHash : ''}" placeholder="CÓDIGO" autocapitalize="characters"><button class="sec" data-act="unirse">Unirse</button></div>
       <div class="aviso" id="estadoSala"></div>
       <div class="nota">Cada jugador usa su celular. Los asientos libres los juega un bot. Para ver las cartas reales, cada uno debe cargar su mis-cartas.json.</div>
@@ -2420,7 +2529,7 @@
     };
     manejadores = {
       volver: () => { cerrarSala(); portada(); },
-      crear: () => { if (nombreOk()) crearSala(); },
+      crear: () => { if (nombreOk()) elegirJuego('sala'); },
       unirse: () => { if (nombreOk()) unirseSala(document.getElementById('codigoSala').value); }
     };
   }
@@ -2429,10 +2538,17 @@
   function crearSala() {
     cerrarSala(); RED_J.gen++;
     RED_J.rol = 'anfitrion';
-    document.getElementById('estadoSala').textContent = 'Creando sala…';
+    if (!document.getElementById('estadoSala')) {
+      abrirModal(`<div class="caja sala-caja"><h2>Sala de ${NOMBRE_JUEGO[JUEGO]}</h2>
+        <div class="aviso" id="estadoSala">Creando sala…</div>
+        <div class="fila"><button class="sec" data-act="volver">Cancelar</button></div></div>`);
+      manejadores = { volver: () => { cerrarSala(); portada(); } };
+    }
+    const estado = t => { const el = document.getElementById('estadoSala'); if (el) el.textContent = t; else aviso(t); };
+    estado('Creando sala…');
     RED.crear({
       listo: c => { RED_J.codigo = c; salaAnfitrion(); },
-      error: t => { RED_J.rol = null; const el = document.getElementById('estadoSala'); if (el) el.textContent = t; else aviso(t); },
+      error: t => { RED_J.rol = null; estado(t); },
       enlace: link => {
         link.on('data', m => datosAnfitrion(link, m));
         link.on('close', () => salioInvitado(link));
@@ -2446,7 +2562,7 @@
     const conectados = RED_J.invitados.filter(g => g.link);
     abrirModal(`<div class="caja sala-caja"><h2>Sala ${RED_J.codigo}</h2>
       <div class="codigo-grande">${RED_J.codigo}</div>
-      <div class="nota">Comparte este código o el enlace. Hasta 3 invitados.</div>
+      <div class="nota">${NOMBRE_JUEGO[JUEGO]}. Comparte este código o el enlace. Hasta 3 invitados.</div>
       <div class="fila"><button class="sec" data-act="compartir">Compartir enlace</button></div>
       <ul class="lista-sala"><li>${esc(miNombre())} (anfitrión)</li>${conectados.map(g => `<li>${esc(g.nombre)}</li>`).join('')}${conectados.length ? '' : '<li class="tenue">Esperando jugadores…</li>'}</ul>
       <div class="fila"><button data-act="aCapitulos">Elegir capítulo</button><button class="sec" data-act="cerrarSala">Cerrar sala</button></div></div>`);
