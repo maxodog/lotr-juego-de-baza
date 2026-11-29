@@ -531,7 +531,7 @@
     else { e.ganadas[gan].push(...cartas); e.bazas[gan]++; }
     e.ultima = reg;
     e.baza = [];
-    ev.push({ t: 'baza', p: gan, cartas: reg.cartas, numero: e.numBaza });
+    ev.push({ t: 'baza', p: gan, cartas: reg.cartas, numero: e.numBaza, rev: gan === null ? e.revelada : null });
     if (balrog) { derrotar(e, ev, 'balrog'); return; }
     if (e.numBaza >= e.totalBazas) { terminar(e, ev, false); return; }
     if (gan !== null) e.lider = gan;

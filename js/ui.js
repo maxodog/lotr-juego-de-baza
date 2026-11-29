@@ -671,7 +671,7 @@
       alternar: () => { traducido = !traducido; dibujar(); },
       voz: () => { ajustes.voz = true; guardarAjustes(); narrar(cap); dibujar(); },
       silencio: () => { ajustes.voz = !ajustes.voz; guardarAjustes(); ajustes.voz ? narrar(cap) : detenerVoz(); dibujar(); },
-      seguir: () => { detenerVoz(); P.enRelato = false; cerrarModal(); seguir(); }
+      seguir: () => { detenerVoz(); P.enRelato = false; cerrarModal(); reglasEspeciales(cap, P, seguir); }
     };
     P.enRelato = true;
     redibujar = () => { if (P.enRelato) dibujar(); };
@@ -685,6 +685,33 @@
     };
     const narra = ajustes.voz && cap.voz && ARTE.voz(cap.voz);
     if (narra) { apagarMusica(); narrar(cap); } else poner('comunidad');
+    dibujar();
+  }
+
+  /* Segunda pantalla de la presentación: reglas especiales del capítulo (si las hay). */
+  function reglasEspeciales(cap, P, seguir) {
+    const e = P.e;
+    const nom = id => PERSONAJES[id] ? PERSONAJES[id].nombre.replace(/ son of .*| Gamgee| Brandybuck| Took| Greenleaf/, '') : id;
+    const ev = e.evento && EVENTOS[e.evento] ? EVENTOS[e.evento] : null;
+    const bloques = [];
+    if (cap.amenaza) bloques.push(`<h3>${textoAmenaza(cap)}</h3><p>Cada personaje toma una carta de ${cap.amenaza === 4 ? 'Jinete Negro' : 'Amenaza'} y elige ganar MÁS o MENOS bazas que ese número.</p>`);
+    const jin = Object.entries(cap.jinetes || {});
+    if (jin.length) bloques.push(`<h3>Jinetes Negros</h3><ul>${jin.map(([id, j]) => `<li><b>${nom(id)} · ${JINETES[j].nombre}:</b> ${JINETES[j].regla}</li>`).join('')}</ul>`);
+    const reg = Object.entries(cap.regalos || {});
+    if (reg.length) bloques.push(`<h3>Regalos</h3><ul>${reg.map(([id, r]) => `<li><b>${nom(id)} · ${REGALOS[r].nombre}:</b> ${REGALOS[r].regla}</li>`).join('')}</ul>`);
+    if (cap.grupos) bloques.push('<h3>Dos grupos</h3><p>El capítulo se juega en dos rondas, una por cada grupo.</p>');
+    else if (cap.larga) bloques.push('<h3>Capítulo largo</h3><p>Los personajes que cumplen quedan completados. Se juegan rondas hasta completarlos a todos; si alguien falla, se repite la ronda conservando lo completado.</p>');
+    if (!ev && !bloques.length) return seguir();
+    const dibujar = () => {
+      abrirModal(`<div class="caja ancha reglas-previas"><h2>Reglas especiales · Capítulo ${cap.n}</h2>
+        <div class="scroll" style="max-height:${vertical ? alto - 360 : 400}px">
+          ${ev ? `<div class="evento sin-accion">${carta('e_' + e.evento, 'i:e_' + e.evento)}<div><b>${ev.nombre}</b><p>${ev.regla}</p></div></div>` : ''}
+          ${bloques.join('')}
+        </div>
+        <div class="fila"><button data-act="seguir" class="grande">Continuar</button></div></div>`);
+    };
+    manejadores = { seguir: () => { redibujar = () => {}; cerrarModal(); seguir(); } };
+    redibujar = dibujar;
     dibujar();
   }
 
@@ -1033,6 +1060,7 @@
           P.mostrarBaza = reg;
           P.mensaje = v.p === null ? 'El Bosque Viejo supera la carta ganadora: nadie gana la baza.'
             : (v.p === YO ? `Ganas la baza ${v.numero}.` : `${quien(v.p)} gana la baza ${v.numero}.`);
+          if (v.p === null && v.rev) await animarSauce(v.rev);
           await pausa(1.15);
           await barrer(reg);
           P.mostrarBaza = null;
@@ -1060,6 +1088,35 @@
   }
 
   // Las cartas de la baza se deslizan hacia quien la ganó.
+  /* El Sauce se lleva la baza: su carta aparece grande y semitransparente y se encoge hacia la carta del Bosque Viejo. */
+  async function animarSauce(carta) {
+    if (!escena.animate) return;
+    window.__sauceN = (window.__sauceN || 0) + 1;
+    const meta = zona('.revelado .carta') || zona('.revelado');
+    const mesa = zona('.mesa');
+    if (!meta) return;
+    const w = vertical ? 330 : 270, h = Math.round(w * 1.4);
+    const cx = mesa ? mesa.x + mesa.w / 2 : ancho / 2, cy = mesa ? mesa.y + mesa.h / 2 : alto * 0.45;
+    const el = document.createElement('div');
+    el.className = 'volando sauce';
+    el.style.cssText = `left:${cx - w / 2}px;top:${cy - h / 2}px;width:${w}px;height:${h}px;transform-origin:50% 50%`;
+    el.innerHTML = `<img src="${ARTE.url(carta)}" alt="">`;
+    escena.appendChild(el);
+    const dx = meta.x + meta.w / 2 - cx, dy = meta.y + meta.h / 2 - cy, k = meta.w / w;
+    sonido();
+    try {
+      await el.animate([
+        { transform: 'scale(1.25)', opacity: 0, filter: 'blur(6px)' },
+        { transform: 'scale(1)', opacity: 0.6, filter: 'blur(0px)', offset: 0.28 },
+        { transform: 'scale(1)', opacity: 0.6, filter: 'blur(0px)', offset: 0.5 },
+        { transform: `translate(${dx}px,${dy}px) scale(${k})`, opacity: 0.95, filter: 'blur(0px)' }
+      ], { duration: J && J.atrasado ? 500 : 1500, easing: 'ease-in-out', fill: 'forwards' }).finished;
+    } catch { /* cancelada */ }
+    el.remove();
+    const t = vista.querySelector('.revelado');
+    if (t) { t.classList.remove('golpe'); void t.offsetWidth; t.classList.add('golpe'); }
+  }
+
   async function barrer(reg) {
     const hasta = reg.ganador === null ? { x: ancho / 2 - 20, y: -160, w: 40, h: 56 } : origenJugador(reg.ganador);
     const vuelos = reg.cartas.map((j, i) => {
@@ -1537,12 +1594,11 @@
     efectos.className = 'derrota';
     const llamas = Array.from({ length: vertical ? 14 : 22 }, (_, i) =>
       `<i style="left:${(i + 0.5) * (100 / (vertical ? 14 : 22))}%;animation-delay:${(i * 137) % 900}ms;animation-duration:${900 + (i * 211) % 700}ms;height:${90 + (i * 53) % 110}px"></i>`).join('');
-    if (ARTE.tiene('fx_ojo') && ARTE.tiene('fx_fuego')) {
-      // Videos propios (paquete): espiral de fuego de fondo y el Ojo sobre la torre
+    if (ARTE.tiene('efecto_ojo') && ARTE.tiene('efecto_fuego')) {
+      // GIF propios (paquete): espiral de fuego de fondo y el Ojo sobre la torre
       efectos.innerHTML = `<div class="rojo"></div>
-        <video class="fx-fuego" src="${ARTE.url('fx_fuego')}" autoplay muted loop playsinline></video>
-        <video class="fx-ojo" src="${ARTE.url('fx_ojo')}" autoplay muted loop playsinline></video>`;
-      efectos.querySelectorAll('video').forEach(v => { v.muted = true; const r = v.play(); if (r && r.catch) r.catch(() => {}); });
+        <img class="fx-fuego" src="${ARTE.url('efecto_fuego')}" alt="">
+        <img class="fx-ojo" src="${ARTE.url('efecto_ojo')}" alt="">`;
       return;
     }
     efectos.innerHTML = `<div class="rojo"></div>
@@ -1930,6 +1986,7 @@
 
   window.__juego = () => J; // para pruebas
   window.__derrota = () => derrotaVisual(); // para pruebas
+  window.__sauce = c => animarSauce(c); // para pruebas
   window.__red = RED_J;
   ARTE.iniciar().then(() => {
     fondo(); portada();
