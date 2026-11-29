@@ -662,7 +662,7 @@ input { user-select: text; -webkit-user-select: text; font-family: var(--texto);
 .juego-caja.sel span { color: var(--oro); }
 .juego-caja .tapa { height: 270px; }
 .vertical .juegos { flex-direction: column; gap: 14px; align-items: center; }
-.vertical .juego-caja .tapa { height: 330px; }
+.vertical .juego-caja .tapa { height: 290px; }
 .fichas { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
 .ficha-t { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; padding: 0 5px; border-radius: 10px; font-size: 13px; text-align: center; font-family: var(--titulos); border: 1px solid #000; box-shadow: 0 1px 3px #000; }
 .ficha-t.blanca { background: #f3f1e8; color: #222; }
