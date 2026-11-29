@@ -1,5 +1,6 @@
 /* Interfaz. Las reglas están en motor.js y las decisiones de los bots en bots.js. */
 (function () {
+  const VERSION = ((document.currentScript && document.currentScript.src || '').match(/[?&]v=(\d+)/) || [])[1] || '?';
   let PALOS, PERSONAJES, CAPITULOS, JINETES, REGALOS, EVENTOS, M, BOT;
   let JUEGO = 'comunidad';
   let JUEGO_AJ = 'comunidad'; // juego al que pertenecen el capítulo, superados y progreso de «ajustes»
@@ -584,7 +585,7 @@
           <button class="grande" data-act="bots">Jugar con bots</button>
           <button class="grande sec" data-act="enLinea">Jugar en línea</button>
         </div>
-        <div class="pie">Beta · juego cooperativo</div>
+        <div class="pie">Beta · juego cooperativo · versión ${VERSION}</div>
       </div>`;
   }
 
