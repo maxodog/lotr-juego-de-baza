@@ -143,7 +143,7 @@
     fangorn: { nombre: 'Bosque de Fangorn', regla: 'Se quitan las Colinas y se agregan las cartas de Bosque de Fangorn (9–16). Los Bosques van del 1 al 16.' },
     wormtongue: { nombre: 'El consejo de Lengua de Serpiente', regla: 'Se reparten primero 4 cartas a cada uno y se eligen personajes (empieza quien reparte); después se reparte el resto.' },
     helm: { nombre: 'El Abismo de Helm', regla: 'Cuatro rondas, cada una con reglas propias. Fallar un objetivo no hace perder (salvo el de Aragorn).' },
-    caballos: { nombre: 'Los caballos de Rohan', regla: 'Hasufel, Firefoot, Snowmane y Arod. Quien tiene una carta apartada puede cambiarla con otra de su mano, pero no recuperarla hasta cumplir su objetivo o quedarse sin cartas.' },
+    caballos: { nombre: 'Los caballos de Rohan', regla: 'Hasufel, Firefoot, Snowmane y Arod. Cada caballo cambia qué cartas puedes apartar. La carta apartada no se puede cambiar por otra: eliges bien al apartarla.' },
     voz: { nombre: 'La Voz de Saruman', regla: 'Quien tiene la Torre Negra es Saruman. Debe intercambiar con Gandalf y no puede pasar la Torre Negra. Si alguien inicia con una Torre, pierden.' },
     palantir: { nombre: 'El Palantír', regla: 'Se forma un mazo con las 8 Sombras. Antes de cada baza Pippin revela la primera carta y suma su valor a la carta que juega. Pippin gana los empates.' },
     barad: { nombre: 'La sombra de Barad-dûr', regla: 'La Torre Blanca queda en el evento; Gollum intercambia con él para tomarla.' },

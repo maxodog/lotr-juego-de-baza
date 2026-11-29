@@ -340,6 +340,22 @@
         return mejor;
       }
       case 'meter': {
+        // Hasufel: la carta apartada debe valer lo mismo que las bazas que gane, así que
+        // aparta un número alcanzable (cerca del reparto equitativo de bazas).
+        if (s.caballo && s.caballo[p] === 'hasufel') {
+          const T = s.totalBazas || s.manos[p].length;        // al apartar aún no está fijado
+          let ideal = Math.max(1, Math.round(T / s.n));
+          if (s.personajes[p] === 'aragorn') ideal = Math.ceil(T / 2);   // además necesita la mayoría
+          ideal = Math.min(8, ideal);
+          let mejor = null, max = -1e9;
+          for (const ac of acs) {
+            const v = valor(ac.c);
+            if (!conPalo(ac.c) || v < 1) continue;
+            const t = -Math.abs(v - ideal) * 3 - utilidad(s, p, ac.c) * 0.2 + rng() * 0.2;
+            if (t > max) { max = t; mejor = ac; }
+          }
+          if (mejor) return mejor;
+        }
         let mejor = null, max = -1e9;
         for (const ac of acs) {
           const t = -utilidad(s, p, ac.c) + rng();
@@ -385,24 +401,10 @@
     const rng = opciones.rng || Math.random;
     const yo = M.actor(e);
     let acciones = M.accionesLegales(e);
+    // Destapar lo apartado casi nunca conviene (y a Hasufel le cuesta el objetivo): solo cuando toca.
+    if (acciones.length > 1 && !convieneRecuperar(e, yo)) acciones = acciones.filter(a => a.t !== 'recuperar');
     // «Cambiar» (caballos de Rohan) podría repetirse sin fin: solo se acepta si mejora de verdad,
     // así que nunca se deshace el cambio recién hecho.
-    const cambios = acciones.filter(a => a.t === 'cambiar');
-    acciones = acciones.filter(a => a.t !== 'cambiar');
-    const marca = e.numBaza * 100 + e.baza.length;
-    if (e.__swM !== marca) { e.__swM = marca; e.__swN = 0; }
-    if (cambios.length && e.__swN < 2) {
-      let elegido = null;
-      // Hasufel: deja apartada una carta que valga lo mismo que las bazas ganadas.
-      if (e.caballo && e.caballo[yo] === 'hasufel' && !(e.metidas[yo] || []).some(c => valor(c) === e.bazas[yo])) {
-        elegido = cambios.find(a => valor(a.a) === e.bazas[yo]) || null;
-      }
-      if (!elegido) {
-        let mg = 0.8;
-        for (const a of cambios) { const g = utilidad(e, yo, a.k) - utilidad(e, yo, a.a); if (g > mg) { mg = g; elegido = a; } }
-      }
-      if (elegido) { e.__swN++; return { accion: elegido, prob: null }; }
-    }
     if (!acciones.length) return { accion: M.accionesLegales(e)[0], prob: null };
     if (acciones.length === 1) return { accion: acciones[0], prob: null };
     // Intercambios y cartas apartadas: criterio directo (qué necesita cada uno). La simulación es demasiado ruidosa aquí

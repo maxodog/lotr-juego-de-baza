@@ -616,19 +616,15 @@
           if (luz) out.push({ t: 'jugar', c, ganar: false, luz: true });
         }
         if (puedeRecuperar(e, p)) out.push({ t: 'recuperar' });
-        if (e.metidas[p].length && e.eventos.includes('caballos')) {
-          for (const k of new Set(e.metidas[p])) for (const a of new Set(e.manos[p])) if (cambioValido(e, p, a, k)) out.push({ t: 'cambiar', a, k });
-        }
         return out;
       }
     }
     return [];
   }
 
-  function cambioValido(e, p, a, k) { return a !== k; }
   function puedeRecuperar(e, p) {
     if (!e.metidas[p].length || e.baza.some(j => j.p === p)) return false;
-    if (e.eventos.includes('caballos')) {
+    if (e.caballo[p] === 'snowmane') {          // «Al cumplir tu objetivo o quedarte sin cartas, recuperas ambas»
       const st = estadoObjetivo(e, p);
       return st === 'hecho' || !manoDe(e, p).length;
     }
@@ -1273,14 +1269,6 @@
       case 'recuperar':
         recuperarTodas(e, p, ev);
         break;
-      case 'cambiar': {
-        const i = e.metidas[p].indexOf(ac.k);
-        quitar(e.manos[p], ac.a);
-        e.metidas[p][i] = ac.a;
-        e.manos[p].push(ac.k);
-        ev.push({ t: 'cambiar', p });
-        break;
-      }
       case 'jugar':
         jugarCarta(e, p, ac.c, ac, ev);
         break;
