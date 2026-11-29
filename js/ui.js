@@ -446,6 +446,14 @@
 
   /* Portada: elección del juego (más adelante, las expansiones). */
   const JUEGOS = [{ id: 'comunidad', nombre: 'La Comunidad del Anillo', detalle: 'Juego base · 18 capítulos', img: 'portada' }];
+  // Etiqueta de la cantidad de participantes: solo, "Tú + N bots"; en línea, personas conectadas + bots.
+  function etiquetaParticipantes(n) {
+    const humanos = RED_J.rol === 'anfitrion' ? RED_J.invitados.filter(g => g.link).length + 1 : 1;
+    if (humanos <= 1) return `Tú + ${n - 1} bots`;
+    if (humanos > n) return `${n} participantes`;
+    const bots = n - humanos;
+    return `${humanos} personas ${bots ? `+ ${bots} bot${bots > 1 ? 's' : ''}` : '(sin bots)'}`;
+  }
   function portada() {
     if (J) J.activa = false;
     J = null;
@@ -537,7 +545,7 @@
       <div class="capitulos-num">${CAPITULOS.map(k => `<button class="num ${k.n === c.n ? 'sel' : ''} ${ajustes.superados.includes(k.n) ? 'ok' : ''} ${ajustes.progreso[k.n] ? 'curso' : ''}" data-act="cap:${k.n}">${k.n}</button>`).join('')}</div>
       <div class="opciones">
         <div class="fila dos"><div class="fila"><span class="etq">Participantes</span>
-          <div class="seg"><button class="${ajustes.jugadores === 3 ? 'activo' : ''}" data-act="jug:3">Tú + 2 bots</button><button class="${ajustes.jugadores === 4 ? 'activo' : ''}" data-act="jug:4">Tú + 3 bots</button></div></div>
+          <div class="seg">${[3, 4].map(n => `<button class="${ajustes.jugadores === n ? 'activo' : ''}" data-act="jug:${n}">${etiquetaParticipantes(n)}</button>`).join('')}</div></div>
         <div class="fila"><span class="etq">Ritmo</span><div class="seg">${Object.keys(VELOCIDADES).map(v => `<button class="${ajustes.velocidad === v ? 'activo' : ''}" data-act="vel:${v}">${v}</button>`).join('')}</div></div></div>
         <div class="fila casilla" data-act="fin"><span class="check ${ajustes.finAnticipado ? 'si' : ''}"></span>Terminar la ronda apenas el resultado sea seguro</div>
         <div class="fila">
@@ -549,6 +557,13 @@
         </div>
       </div>`;
     dirMenu = 0;
+    // Vertical: los números de capítulo quedan justo encima del bloque de opciones, sin importar su alto
+    const ubicarNumeros = () => {
+      const o = vista.querySelector('.opciones'), cn = vista.querySelector('.capitulos-num');
+      if (o && cn) cn.style.bottom = escena.classList.contains('vertical') ? (o.offsetHeight + 28) + 'px' : '';
+    };
+    ubicarNumeros();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(ubicarNumeros);
     // Deslizar la carta a los lados cambia de capítulo
     const libro = vista.querySelector('.libro');
     let sx = 0, sy = 0, activo = false;

@@ -268,8 +268,8 @@ button.activo { outline: none; }
 /* ---------- Vertical ---------- */
 .vertical button { font-size: 24px; min-height: 66px; border-radius: 12px; }
 .vertical button.grande { font-size: 30px; min-height: 80px; width: 100%; }
-.vertical .titulo { padding: 0 84px; }
-.vertical .titulo span { font-size: 28px; white-space: nowrap; }
+.vertical .titulo { padding: 0 124px; }
+.vertical .titulo span { font-size: 22px; white-space: nowrap; }
 .vertical .titulo small { font-size: 18px; }
 .vertical .selector { top: 96px; left: 10px; right: 10px; height: auto; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .vertical .libro { width: 600px; height: 429px; order: 1; }
